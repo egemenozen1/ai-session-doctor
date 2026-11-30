@@ -15,8 +15,14 @@ _Last updated: 2026-11-30 (v0.1.0 release)_
 ## Real-log check (sprint 2, read-only, aggregates only)
 22 files (14 Claude, 8 Codex, ~59 MB) parsed, 0 malformed lines after fixes. Fixed: line splitting on U+2028, Codex 0.17x exit codes (0 → 40 failures detected), wait/sleep classified as polling, seeded compactions in auto-review threads ignored. Newer OpenAI model ids stay unpriced by design.
 
+## Release v0.1.0 (2026-11-30)
+- GitHub: https://github.com/egemenozen1/ai-session-doctor (public, 12 topics, private vulnerability reporting on). Release: https://github.com/egemenozen1/ai-session-doctor/releases/tag/v0.1.0 (tag v0.1.0 = 64b0f2d).
+- npm: https://www.npmjs.com/package/ai-session-doctor, `latest` = 0.1.0, integrity matches the local tarball. Publishing needs the owner's npm web 2FA approval (run `npm.cmd publish` in an interactive terminal; `npm.ps1` is blocked by the PowerShell execution policy).
+- The registry also lists a `0.0.0-stage` version created during npm's processing of the first publish; it is not `latest`. Leave it, or the owner can deprecate it.
+- CI on 64b0f2d: 13/13 green (ubuntu/windows/macos × Node 18–24 + ui-bundle). The macOS jobs needed one re-run because GitHub runners lacked capacity.
+- Clean install from npm (`npm install ai-session-doctor@0.1.0`, 1 package) plus `--demo`: 12 sessions, 25 findings, CSP and notices present, no planted markers.
+
 ## Not yet verified
-- Node 18/20 and macOS/Linux: CI matrix in `.github/workflows/ci.yml`, not run (no remote).
 - Animations are verified in code and headless rendering only (the browser pane was hidden); smoothness on a real screen needs a look.
 
 ## Next steps (proposed)
