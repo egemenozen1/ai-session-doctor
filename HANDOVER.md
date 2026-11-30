@@ -1,9 +1,9 @@
 # HANDOVER
 
-_Last updated: 2026-11-30 (sprint 3: visual identity "Chart" and release prep)_
+_Last updated: 2026-11-30 (v0.1.0 release)_
 
 ## State
-0.1.0 complete, not published. Local git repository only (no remote).
+0.1.0 released: GitHub https://github.com/egemenozen1/ai-session-doctor, npm https://www.npmjs.com/package/ai-session-doctor.
 
 - Parsers: Claude Code 2.1 (sidechains, compaction boundaries, de-dup of split/resumed lines, background notifications, `edited_text_file` external edits, fast mode) and Codex (legacy, current, 0.17x: `exec` + `CommandExecution` exit codes, wait/poll calls, `compaction` items, auto-review threads). Own LF line splitter (readline split on U+2028 and broke lines).
 - 17 detectors in `src/analyze.js` (THRESHOLDS at top). New in sprint 2: `long-context-load` (measured, with a what-if compaction replay labelled as simulation) and `bookkeeping-turns` (heuristic). Context bands per session and in totals.

@@ -2,6 +2,30 @@
   "name": "ai-session-doctor",
   "version": "0.1.0",
   "description": "Local-first diagnostics for Claude Code and Codex sessions: context growth, cache behaviour, redundant reads, retry loops and large tool outputs, with evidence and actionable recommendations.",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "ai",
+    "tokens",
+    "context-window",
+    "prompt-caching",
+    "developer-tools",
+    "diagnostics",
+    "codex-cli",
+    "cli",
+    "local-first",
+    "privacy"
+  ],
+  "homepage": "https://github.com/egemenozen1/ai-session-doctor#readme",
+  "bugs": {
+    "url": "https://github.com/egemenozen1/ai-session-doctor/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/egemenozen1/ai-session-doctor.git"
+  },
+  "license": "MIT",
+  "author": "egemenozen1 (https://github.com/egemenozen1)",
   "type": "module",
   "bin": {
     "ai-session-doctor": "bin/cli.js"
@@ -11,7 +35,9 @@
     "src/",
     "examples/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md",
+    "SECURITY.md"
   ],
   "scripts": {
     "test": "node --test",
@@ -24,17 +50,6 @@
   "engines": {
     "node": ">=18.17"
   },
-  "keywords": [
-    "claude-code",
-    "codex",
-    "ai",
-    "tokens",
-    "context-window",
-    "prompt-caching",
-    "developer-tools",
-    "diagnostics"
-  ],
-  "license": "MIT",
   "devDependencies": {
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",

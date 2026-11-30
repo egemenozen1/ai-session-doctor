@@ -1,5 +1,7 @@
 # AI Session Doctor
 
+[![npm](https://img.shields.io/npm/v/ai-session-doctor)](https://www.npmjs.com/package/ai-session-doctor) [![CI](https://github.com/egemenozen1/ai-session-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/egemenozen1/ai-session-doctor/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 **Find out *why* your Claude Code and Codex sessions burn context, not only how many tokens they used.**
 
 `ai-session-doctor` reads the session logs that Claude Code and the Codex CLI already write to your disk and turns them into a local dashboard of evidence-backed diagnostics: context growth and compaction, cache rebuilds after idle gaps, files re-read without changes, blind retry loops, huge tool outputs, and more. Every finding says whether it is **measured** or **heuristic**, shows the evidence, and suggests a concrete fix.
@@ -25,7 +27,7 @@ npx ai-session-doctor --demo --open
 From a clone:
 
 ```sh
-git clone <this repo> && cd ai-session-doctor
+git clone https://github.com/egemenozen1/ai-session-doctor.git && cd ai-session-doctor
 node bin/cli.js --demo --open
 ```
 

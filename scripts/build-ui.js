@@ -47,10 +47,11 @@ const css = faces.map(([family, file, weight, style, range]) => {
 }).join('\n');
 writeFileSync(join(DIST, 'fonts.css'), css + '\n');
 
-const notice = (name, file) => `${name}\n${'-'.repeat(name.length)}\n${readFileSync(join(NM, file), 'utf8').trim()}\n`;
+const notice = (name, file) => `${name}\n${'-'.repeat(name.length)}\n${readFileSync(join(NM, file), 'utf8').replace(/\r\n?/g, '\n').trim()}\n`;
 const notices = [
   'Third-party software and fonts bundled in AI Session Doctor reports.\n',
-  notice('Motion (motion) - MIT License', 'motion/LICENSE.md'),
+  notice('Motion (motion, motion-dom, motion-utils) - MIT License', 'motion/LICENSE.md'),
+  notice('Framer Motion (framer-motion, bundled by motion) - MIT License', 'framer-motion/LICENSE.md'),
   notice('Lucide (lucide) - ISC License', 'lucide/LICENSE'),
   notice('Geist (@fontsource-variable/geist) - SIL Open Font License 1.1', '@fontsource-variable/geist/LICENSE'),
   notice('Geist Mono (@fontsource-variable/geist-mono) - SIL Open Font License 1.1', '@fontsource-variable/geist-mono/LICENSE'),
