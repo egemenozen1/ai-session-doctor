@@ -14,7 +14,7 @@
 
 import { basename } from 'node:path';
 import { SessionBuilder, measureContent, readJsonl, shortHash, toMs } from '../model.js';
-import { classifyClaudeTool, classifyError } from '../tools.js';
+import { classifyClaudeTool, classifyError, normalizePath } from '../tools.js';
 
 const KNOWN_TYPES = new Set(['user', 'assistant', 'system', 'summary', 'file-history-snapshot', 'queue-operation', 'progress', 'attachment', 'custom-title', 'tag']);
 
@@ -38,6 +38,7 @@ export async function parseClaudeFile(file, ctx) {
   const stats = { lines: 0, malformed: 0, unknownTypes: 0 };
   const fileId = basename(file).replace(/\.jsonl$/i, '');
   const touched = new Set();
+  const trigger = new Map(); // per session+context: what the next request responds to
   let lastTs = null;
 
   for await (const { obj } of readJsonl(file, stats)) {
@@ -51,6 +52,14 @@ export async function parseClaudeFile(file, ctx) {
     b.meta({ cwd: obj.cwd, gitBranch: obj.gitBranch, cliVersion: obj.version });
     const side = !!obj.isSidechain;
     const agent = side ? obj.agentId || 'subagent' : null;
+    const tkey = sid + '|' + (agent || 'main');
+
+    if (obj.type === 'attachment') {
+      // Claude Code injects a note when a file changed outside the agent (editor, formatter, git).
+      const a = obj.attachment;
+      if (a && a.type === 'edited_text_file' && typeof a.filename === 'string') b.s.externalChanges.push({ ts, path: normalizePath(a.filename, obj.cwd || b.s.cwd) });
+      continue;
+    }
 
     if (obj.type === 'system') {
       if (obj.subtype === 'compact_boundary') {
@@ -83,7 +92,8 @@ export async function parseClaudeFile(file, ctx) {
           const cacheRead = u.cache_read_input_tokens || 0;
           const cacheWrite = u.cache_creation_input_tokens || 0;
           const cacheWrite1h = u.cache_creation?.ephemeral_1h_input_tokens || 0;
-          const rec = { ts, model: msg.model, input, cacheRead, cacheWrite, cacheWrite1h, output: u.output_tokens || 0, reasoning: null, context: input + cacheRead + cacheWrite, window: null, side, agent };
+          const rec = { ts, model: msg.model, input, cacheRead, cacheWrite, cacheWrite1h, output: u.output_tokens || 0, reasoning: null, context: input + cacheRead + cacheWrite, window: null, side, agent, key, trigger: trigger.get(tkey) || 'human', fast: u.speed === 'fast' };
+          trigger.set(tkey, 'continue');
           b.addRequest(rec);
           if (cacheWrite || cacheRead) b.s.capabilities.cacheWrites = true;
           if (msg.id) ctx.requestKeys.set(key, { rec, sid });
@@ -97,7 +107,8 @@ export async function parseClaudeFile(file, ctx) {
           id: block.id, ts, name: block.name || 'unknown', kind: cls.kind, target: cls.target,
           writes: cls.writes || cls.shell?.writes || [], mutates: !!cls.shell?.mutates,
           reads: cls.shell?.reads || (cls.kind === 'read' && cls.target.path ? [{ path: cls.target.path, range: cls.target.range || '' }] : []),
-          inputHash: shortHash(block.input ?? {}), side, agent,
+          inputHash: shortHash(block.input ?? {}), side, agent, polling: !!cls.polling,
+          reqKey: (msg.id || '') + ':' + (obj.requestId || ''),
         });
       }
       b.touch(ts);
@@ -124,6 +135,7 @@ export async function parseClaudeFile(file, ctx) {
           if (cls === 'interrupted') b.s.interruptions.push({ ts, during: 'tool' });
           b.resolveTool(c.tool_use_id, res);
         }
+        trigger.set(tkey, 'tool');
         b.touch(ts);
         continue;
       }
@@ -136,12 +148,18 @@ export async function parseClaudeFile(file, ctx) {
         continue;
       }
       const text = textOf(content);
-      if (/^\[Request interrupted by user/.test(text.trim())) {
+      const kind = obj.origin && typeof obj.origin.kind === 'string' ? obj.origin.kind : null;
+      if ((kind && kind !== 'human') || /^\s*<(task-notification|system-reminder|background-task)/.test(text)) {
+        // System-generated input (background task finished, reminders): not a human prompt.
+        b.s.notifications.push({ ts, kind: kind && /^[\w-]{1,40}$/.test(kind) ? kind : 'notification' });
+        trigger.set(tkey, 'notification');
+      } else if (/^\[Request interrupted by user/.test(text.trim())) {
         b.s.interruptions.push({ ts, during: 'response' });
       } else if (/^<local-command-(stdout|stderr)>/.test(text.trim())) {
         // Output of a local slash command: not a prompt.
       } else if (text.trim() && !side) {
         b.s.userTurns.push({ ts, chars: text.length, command: /^<command-name>/.test(text.trim()) });
+        trigger.set(tkey, 'human');
       }
       b.touch(ts);
     }

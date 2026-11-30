@@ -12,15 +12,15 @@ export const PRICING_AS_OF = '2026-11-03';
 // the prompt size exceeds `above`).
 const RAW = [
   // --- Anthropic (Claude Code) ---
-  { match: 'claude-fable-5-2', input: 8, output: 40, cacheRead: 0.2, cacheWrite5m: 10, cacheWrite1h: 16, window: 1_000_000 },
-  { match: 'claude-mythos-5-2', input: 8, output: 40, cacheRead: 0.2, cacheWrite5m: 10, cacheWrite1h: 16, window: 1_000_000 },
+  { match: 'claude-fable-5-2', input: 8, output: 40, cacheRead: 0.2, cacheWrite5m: 10, cacheWrite1h: 16, window: 1_000_000, fast: 2 },
+  { match: 'claude-mythos-5-2', input: 8, output: 40, cacheRead: 0.2, cacheWrite5m: 10, cacheWrite1h: 16, window: 1_000_000, fast: 2 },
   { match: 'claude-fable-5-1', input: 10, output: 50, cacheRead: 0.25, window: 1_000_000 },
   { match: 'claude-mythos-5-1', input: 10, output: 50, cacheRead: 0.25, window: 1_000_000 },
   { match: 'claude-fable-5', input: 10, output: 50, cacheRead: 1, window: 1_000_000 },
   { match: 'claude-mythos-5', input: 10, output: 50, cacheRead: 1, window: 1_000_000 },
-  { match: 'claude-opus-5-5', input: 4, output: 20, cacheRead: 0.2, window: 1_000_000 },
-  { match: 'claude-opus-5', input: 5, output: 25, window: 1_000_000 },
-  { match: 'claude-opus-4-8', input: 5, output: 25, window: 1_000_000 },
+  { match: 'claude-opus-5-5', input: 4, output: 20, cacheRead: 0.2, window: 1_000_000, fast: 2 },
+  { match: 'claude-opus-5', input: 5, output: 25, window: 1_000_000, fast: 2 },
+  { match: 'claude-opus-4-8', input: 5, output: 25, window: 1_000_000, fast: 2 },
   { match: 'claude-opus-4-7', input: 5, output: 25, window: 1_000_000 },
   { match: 'claude-opus-4-6', input: 5, output: 25, window: 1_000_000 },
   { match: 'claude-opus-4-5', input: 5, output: 25, window: 200_000 },
@@ -105,6 +105,12 @@ export class PriceBook {
    * @returns {number|null} USD, or null when the model has no known price.
    */
   cost(model, r) {
+    const parts = this.costParts(model, r);
+    return parts ? parts.input + parts.cacheRead + parts.cacheWrite + parts.output : null;
+  }
+
+  /** Cost split by token class (USD), or null when unpriced. Fast mode uses the model's multiplier. */
+  costParts(model, r) {
     const p = this.lookup(model);
     if (!p) return null;
     const prompt = (r.input || 0) + (r.cacheRead || 0) + (r.cacheWrite || 0);
@@ -119,14 +125,13 @@ export class PriceBook {
     }
     const w1h = r.cacheWrite1h || 0;
     const w5m = Math.max(0, (r.cacheWrite || 0) - w1h);
-    return (
-      ((r.input || 0) * rates.input +
-        (r.cacheRead || 0) * rates.cacheRead +
-        w5m * rates.cacheWrite5m +
-        w1h * rates.cacheWrite1h +
-        (r.output || 0) * rates.output) /
-      1_000_000
-    );
+    const f = (r.fast && p.fast ? p.fast : 1) / 1_000_000;
+    return {
+      input: (r.input || 0) * rates.input * f,
+      cacheRead: (r.cacheRead || 0) * rates.cacheRead * f,
+      cacheWrite: (w5m * rates.cacheWrite5m + w1h * rates.cacheWrite1h) * f,
+      output: (r.output || 0) * rates.output * f,
+    };
   }
 
   window(model) {

@@ -30,16 +30,17 @@ execFileSync(process.execPath, [join(ROOT, 'bin', 'cli.js'), '--demo', '--quiet'
 mkdirSync(OUT, { recursive: true });
 
 const shots = [
-  ['overview-dark', '?theme=dark#/overview', 1440, 1480],
-  ['overview-light', '?theme=light#/overview', 1440, 1480],
-  ['session-dark', '?theme=dark#/session/SESSION', 1440, 2350],
-  ['findings-dark', '?theme=dark#/findings', 1440, 1500],
-  ['compare-light', '?theme=light#/compare', 1440, 760],
+  ['overview-dark', '?motion=off&theme=dark#/overview', 1440, 1640],
+  ['overview-light', '?motion=off&theme=light#/overview', 1440, 1640],
+  ['session-dark', '?motion=off&theme=dark#/session/SESSION', 1440, 2700],
+  ['findings-dark', '?motion=off&theme=dark#/findings', 1440, 1500],
+  ['compare-light', '?motion=off&theme=light#/compare', 1440, 1000],
+  ['sessions-light', '?motion=off&theme=light#/sessions', 1440, 1500],
 ];
-// The richest demo session is the long acme-web one; find its index.
 import(pathToFileURL(join(ROOT, 'src', 'index.js'))).then(async ({ analyze }) => {
   const { report } = await analyze({ demo: true });
-  const idx = report.sessions.findIndex((x) => x.findings.length === Math.max(...report.sessions.map((s) => s.findings.length)));
+  // Show the long 1M-window demo session: it carries the long-context and bookkeeping findings.
+  const idx = Math.max(0, report.sessions.findIndex((x) => x.findings.some((f) => f.rule === 'long-context-load')));
   for (const [name, suffix, w, h] of shots) {
     const url = pathToFileURL(REPORT).href + suffix.replace('SESSION', String(idx));
     const file = join(OUT, name + '.png');

@@ -7,3 +7,4 @@ scratch-*.json
 Thumbs.db
 .env
 .env.*
+.claude/

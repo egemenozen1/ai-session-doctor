@@ -8,7 +8,7 @@ import { Redactor, scrubSecrets } from '../src/privacy.js';
 import { loadSessions } from '../src/load.js';
 import { claude, claudeCall, tmpDir, writeJsonl } from './helpers.js';
 
-const NEVER = ['PRIVATE-PROMPT-MARKER', 'TOOL-OUTPUT-MARKER', 'sk-test-FAKE', 'Assistant reasoning text', 'PRIVATE file body', 'PRIVATE old', 'gAAAA-synthetic'];
+const NEVER = ['PRIVATE-PROMPT-MARKER', 'TOOL-OUTPUT-MARKER', 'sk-test-FAKE', 'Assistant reasoning text', 'PRIVATE file body', 'PRIVATE old', 'gAAAA-synthetic', 'PRIVATE diff snippet', 'background agent finished'];
 
 for (const mode of ['local', 'share']) {
   test(`${mode} report never contains prompts, outputs, thinking or secrets`, async () => {

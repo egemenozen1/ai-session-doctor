@@ -49,6 +49,8 @@ node bin/cli.js --demo --open
 | Finding | Basis | What it looks for |
 |---|---|---|
 | Context window nearly full | measured / mixed | Peak prompt size ≥ 85% of the window |
+| Most tokens went into re-sending a very large context | measured | ≥ 50% of a session's prompt tokens were processed in requests carrying ≥ 200k context. Includes a clearly labelled *what-if* replay (compact at 250k, keep 30k), which is a simulation, not a promised saving |
+| Turns spent waiting or on bookkeeping | heuristic | Many requests that only polled background work, updated plans/todos, or answered a background notification, each re-sending the full context |
 | Context was compacted | measured | Automatic or manual compaction events, plus inferred ones (sudden context drops) |
 | Sudden context growth | mixed | A single step adding ≥ 25k tokens, attributed to the tool results that arrived in between |
 | Large tool outputs | measured | Single tool results ≥ 10k estimated tokens, with whole-file reads called out |
@@ -64,7 +66,23 @@ node bin/cli.js --demo --open
 
 The detectors are deliberately conservative. A re-read after an edit, a compaction, or for a different line range is *not* flagged; re-running tests after changing code is *not* a retry loop; a failed edit does not count as a file change.
 
-![A session: context growth, tool timeline and findings](docs/screenshots/session-dark.png)
+![A session: context trace, tool timeline and findings](docs/screenshots/session-dark.png)
+
+## The dashboard
+
+One file, five views, dark and light themes, desktop and mobile:
+
+- **Overview**: the diagnosis, where the tokens and the estimate went (by token class), how much volume ran at each context size, daily activity, the findings to look at first, and models.
+- **Sessions**: a map of every session (average context per request against total tokens) and a sortable, searchable table (`/` focuses search).
+- **Session**: the context trace per request with the large-context zone, compactions, your prompts and bookkeeping turns; a tool timeline; findings with evidence; tokens vs. estimate; context bands; tool table.
+- **Findings**: every pattern across sessions, with the sessions it affects.
+- **Compare**: up to three sessions side by side with overlaid context traces, plus model, project and tool comparisons.
+
+Charts have a table view, tooltips, and labels that do not rely on colour alone. Animations respect `prefers-reduced-motion`; `?motion=off` and `?theme=dark|light` in the URL force them off or pick a theme.
+
+![Sessions map and table, light theme](docs/screenshots/sessions-light.png)
+
+![Comparing three sessions, light theme](docs/screenshots/compare-light.png)
 
 ## Measured vs. heuristic
 
@@ -76,6 +94,7 @@ Severity reflects likely impact on context and cost, not certainty. Recommendati
 
 ## What the numbers are (and are not)
 
+- **Tokens processed is not quota.** Most of the volume in long sessions is cache reads: the same context re-sent on every request. Cache reads are cheap per token at API prices, so a session can show a huge token count and a modest estimate, or the reverse. The overview shows both splits side by side.
 - **Tokens** come from the usage records in the logs. For Claude Code, context = input + cache read + cache write of each request. For Codex, context = the latest request's input tokens (cached included), and the window size is taken from the log.
 - **Tool output sizes** are measured in characters and estimated at ~4 characters per token. They are always labelled *est.*
 - **Cost** is an *API list-price estimate* from a built-in, dated price table. It is **not your bill**, and it is **not subscription quota** (Claude Pro/Max, ChatGPT plans meter usage differently and do not expose it in these logs). Models without a known price are reported as unpriced instead of guessed.
@@ -110,8 +129,8 @@ The local report is meant for you. Use `--share` before you post a report anywhe
 
 | Tool | Location | Support |
 |---|---|---|
-| Claude Code | `~/.claude/projects/<project>/<session>.jsonl`, including subagent files | Tokens, cache reads/writes (5m/1h), tools and results, errors, rejections, interruptions, compaction boundaries, sidechains, API errors. Split assistant lines and resumed-session copies are de-duplicated. |
-| Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | Tokens with cached input, reported context window, shell/`apply_patch`/custom tool calls with exit codes, compaction, aborted turns, errors. Duplicate `token_count` events are ignored. |
+| Claude Code | `~/.claude/projects/<project>/<session>.jsonl`, including subagent files | Tokens, cache reads/writes (5m/1h), fast mode, tools and results, errors, rejections, interruptions, compaction boundaries, sidechains, API errors, background-task notifications, files changed outside the session. Split assistant lines and resumed-session copies are de-duplicated. |
+| Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (and `archived_sessions`) | Tokens with cached input, reported context window, shell/`exec`/`apply_patch`/custom tool calls with exit codes (including 0.17x `CommandExecution` items), wait/poll calls, compaction, aborted turns, errors, auto-review threads. Duplicate `token_count` events are ignored. |
 | Codex CLI (legacy, pre-2025-09) | same | Tool calls only; the report says that token data is unavailable. |
 
 Files in other formats are listed as unsupported instead of failing the run. Malformed lines are counted and skipped. Both CLIs change their formats over time; if something looks wrong, please open an issue with a **sanitised** snippet (see [CONTRIBUTING.md](CONTRIBUTING.md)).
@@ -120,7 +139,8 @@ Files in other formats are listed as unsupported instead of failing the run. Mal
 
 [ccusage](https://github.com/ryoppippi/ccusage), [tokscale](https://github.com/junhoyeo/tokscale) and similar tools are good at what they do: fast token and cost accounting across days, months and tools. [Sniffly](https://github.com/chiphuyen/sniffly) adds a Claude Code dashboard with error breakdowns. AI Session Doctor focuses on a different question, **what in this session caused the waste and what to do about it**:
 
-- per-session context-growth timelines with compaction markers and attribution of jumps to specific tool results;
+- per-session context traces with compaction markers, bookkeeping turns and attribution of jumps to specific tool results;
+- volume by context size, so it is visible when long contexts, not model choice, drive usage;
 - detectors that reason about edits, compactions and line ranges instead of counting raw repeats;
 - a measured/heuristic/mixed label and evidence table on every finding;
 - Claude Code and Codex in one report, with honest handling of unpriced models and quota;

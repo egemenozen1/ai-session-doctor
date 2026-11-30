@@ -4,7 +4,6 @@
 
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { createInterface } from 'node:readline';
 
 export const IMAGE_TOKEN_ESTIMATE = 1500;
 
@@ -50,10 +49,23 @@ export function measureContent(content) {
   return { chars, images, tokens: estimateTokens(chars) + images * IMAGE_TOKEN_ESTIMATE, sample: text };
 }
 
+/** Split a stream on LF only. node:readline also breaks on U+2028/U+2029,
+ *  which may legally appear unescaped inside JSON strings. */
+async function* lines(stream) {
+  let buf = '';
+  for await (const chunk of stream) {
+    buf += chunk;
+    let start = 0;
+    let i;
+    while ((i = buf.indexOf('\n', start)) >= 0) { yield buf.slice(start, i); start = i + 1; }
+    buf = buf.slice(start);
+  }
+  if (buf) yield buf;
+}
+
 export async function* readJsonl(file, stats) {
-  const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
   let n = 0;
-  for await (const line of rl) {
+  for await (const line of lines(createReadStream(file, { encoding: 'utf8', highWaterMark: 1 << 20 }))) {
     n++;
     const s = line.trim();
     if (!s) continue;
@@ -84,6 +96,9 @@ export class SessionBuilder {
       requests: [],
       tools: [],
       userTurns: [],
+      notifications: [],
+      externalChanges: [],
+      role: null,
       compactions: [],
       apiErrors: [],
       interruptions: [],
@@ -130,6 +145,7 @@ export class SessionBuilder {
     s.requests.sort(byTs);
     s.tools.sort(byTs);
     s.userTurns.sort(byTs);
+    s.externalChanges.sort(byTs);
     s.compactions.sort(byTs);
     if (s.stats.malformed) s.warnings.push(`${s.stats.malformed} malformed line(s) skipped`);
     return s;

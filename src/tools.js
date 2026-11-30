@@ -229,9 +229,19 @@ export function classifyClaudeTool(name, input, cwd) {
     case 'Bash':
     case 'PowerShell': {
       const sh = analyzeShell(i.command || '', cwd);
+      if (/^\s*(sleep|start-sleep)\s+[\d.]+\s*\w*\s*$/i.test(sh.command)) return { kind: 'meta', polling: true, target: { command: sh.command, program: sh.program } };
       return { kind: sh.kind, target: { command: sh.command, program: sh.program, path: sh.reads[0]?.path, range: sh.reads[0]?.range }, shell: sh };
     }
     case 'BashOutput':
+    case 'TaskOutput':
+    case 'ReadNotifications':
+    case 'Monitor':
+      return { kind: 'meta', polling: true, target: {} };
+    case 'TaskStop':
+    case 'SendUserFile':
+    case 'SendMessage':
+    case 'SubagentHandback':
+    case 'ScheduleWakeup':
     case 'KillShell':
     case 'KillBash':
     case 'TodoWrite':
@@ -281,7 +291,8 @@ export function classifyCodexTool(name, args, cwd) {
     const writes = patchPaths(String(text)).map((p) => normalizePath(p, cwd)).filter(Boolean);
     return { kind: 'edit', target: { path: writes[0], program: 'apply_patch' }, writes, mutates: !writes.length };
   }
-  if (n === 'update_plan' || n === 'request_user_input') return { kind: 'meta', target: {} };
+  if (n === 'wait' || n === 'sleep' || n === 'wait_for_output') return { kind: 'meta', polling: true, target: {} };
+  if (n === 'update_plan' || n === 'request_user_input' || n === 'send_message_to_user_async' || n === 'send_message_to_user') return { kind: 'meta', target: {} };
   if (n === 'view_image') return { kind: 'read', target: { path: normalizePath(a.path, cwd), range: 'image' } };
   if (n === 'web_search' || n === 'web_search_call') return { kind: 'web', target: { query: a.query } };
   if (n.includes('__') || n.includes('/')) return { kind: 'mcp', target: {} };

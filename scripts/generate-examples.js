@@ -56,6 +56,15 @@ class Claude {
     this.lines.push(this.base({ type: 'user', message: { role: 'user', content: text(tokens, 'PRIVATE-PROMPT-MARKER please help with this task') } }));
     this.ctx += tokens;
   }
+  notify() {
+    this.wait(between(30, 120));
+    this.lines.push({ ...this.base({ type: 'user', message: { role: 'user', content: '<task-notification>PRIVATE-PROMPT-MARKER background agent finished</task-notification>' } }), origin: { kind: 'task-notification' } });
+    this.ctx += 120;
+  }
+  externalEdit(path) {
+    this.wait(5);
+    this.lines.push({ type: 'attachment', sessionId: this.id, cwd: this.cwd, timestamp: new Date(this.t).toISOString(), attachment: { type: 'edited_text_file', filename: path, snippet: 'PRIVATE diff snippet' } });
+  }
   interrupt() {
     this.wait(5);
     this.lines.push(this.base({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } }));
@@ -210,6 +219,26 @@ function sessionE(id, day, model, project) {
   return s;
 }
 
+// L: a long autonomous session on a 1M-window model: most tokens are spent re-sending a
+// very large context, with polling and notification turns in between.
+function sessionL() {
+  const s = new Claude({ id: 'f1e2d3c4-0000-4000-8000-00000000001f', cwd: '/home/dev/projects/acme-web', branch: 'feature/search', model: 'claude-opus-5-5', start: '2026-11-23T07:30:00Z' });
+  const W = '/home/dev/projects/acme-web/';
+  s.ctx = 42_000;
+  s.prompt(2500);
+  for (let i = 0; i < 16; i++) s.request({ tools: [R(W + `src/search/part${i}.ts`, between(4000, 9000)), ...(i % 2 ? [E(W + `src/search/part${i}.ts`)] : [])] });
+  s.request({ tools: [{ name: 'Agent', input: { description: 'Index review', prompt: 'PRIVATE-PROMPT-MARKER', subagent_type: 'general-purpose', run_in_background: true }, result: { tokens: 300 } }] });
+  for (let i = 0; i < 6; i++) s.request({ tools: [{ name: 'TaskOutput', input: { task_id: 'bg1' }, result: { tokens: 150 } }] });
+  for (let i = 0; i < 8; i++) { s.notify(); s.request({ out: 120 }); }
+  s.externalEdit(W + 'src/search/part3.ts');
+  s.request({ tools: [R(W + 'src/search/part3.ts', 6000)] });
+  for (let i = 0; i < 26; i++) s.request({ tools: [B(i % 3 ? `npm test -- search/${i}` : 'npm run typecheck', between(3000, 9000)), E(W + `src/search/part${i % 16}.ts`)] });
+  for (let i = 0; i < 5; i++) s.request({ tools: [{ name: 'TodoWrite', input: { todos: [] }, result: { tokens: 80 } }] });
+  for (let i = 0; i < 18; i++) s.request({ tools: [R(W + `src/ui/view${i}.tsx`, between(5000, 11000)), E(W + `src/ui/view${i}.tsx`)] });
+  s.request({ out: 1500 });
+  return s;
+}
+
 // ------------------------------------------------------------ Codex
 
 class Codex {
@@ -328,6 +357,40 @@ function codexH() {
   return s;
 }
 
+// I: newer Codex rollout shape (custom `exec` tool, item_completed events, wait polling).
+function codexNew() {
+  const s = new Codex({ id: 'd1c2b3a4-0000-4000-8000-00000000001a', cwd: '/home/dev/projects/billing-api', model: 'gpt-5.1-codex', start: '2026-11-26T13:15:00Z', window: 400_000, version: '0.171.0' });
+  const ev = (item) => s.push('event_msg', { type: 'item_completed', item });
+  const exec = (cmd, tokens, exit = 0) => {
+    const id = 'call_' + uuid().replace(/-/g, '').slice(0, 20);
+    s.push('response_item', { type: 'custom_tool_call', status: 'completed', call_id: id, name: 'exec', input: cmd });
+    s.wait(between(2, 9));
+    ev({ type: 'CommandExecution', id: 'item_' + uuid().slice(0, 8), command: cmd, exit_code: exit, status: exit ? 'failed' : 'completed', duration: { secs: 3, nanos: 0 } });
+    s.push('response_item', { type: 'custom_tool_call_output', call_id: id, output: [{ type: 'input_text', text: text(tokens) }] });
+    s.ctx += tokens;
+  };
+  const wait = () => {
+    const id = 'call_' + uuid().replace(/-/g, '').slice(0, 20);
+    s.push('response_item', { type: 'function_call', name: 'wait', arguments: JSON.stringify({ cell_id: '1', yield_time_ms: 30000 }), call_id: id });
+    s.wait(30);
+    s.push('response_item', { type: 'function_call_output', call_id: id, output: [{ type: 'input_text', text: 'still running' }] });
+    s.ctx += 20;
+  };
+  const turn = (fn) => { fn(); s.request({ calls: [] }); };
+  ev({ type: 'UserMessage', content: [{ type: 'text', text: text(400, 'PRIVATE-PROMPT-MARKER') }] });
+  s.ctx += 400;
+  turn(() => exec("sed -n '1,200p' src/invoice.py", 2600));
+  turn(() => exec('pytest -q tests/test_invoice.py', 4200, 1));
+  turn(() => exec('pytest -q tests/test_invoice.py', 4200, 1));
+  turn(() => exec('pytest -q tests/test_invoice.py', 4200, 1));
+  turn(() => exec('python -m pip install -r requirements.txt', 1800));
+  turn(() => exec('pytest -q', 3000));
+  for (let i = 0; i < 9; i++) turn(wait);
+  turn(() => exec('git status --short', 200));
+  s.request({ out: 600 });
+  return s;
+}
+
 function codexLegacy() {
   const p = join(OUT, 'codex', '2026', '11', '16', 'rollout-2026-11-16T09-00-00-c9d8e7f6-0000-4000-8000-000000000019.jsonl');
   mkdirSync(dirname(p), { recursive: true });
@@ -351,6 +414,8 @@ sessionC().write();
 sessionD().write();
 sessionE('e5f4a3b2-0000-4000-8000-00000000000e', '2026-11-26T10:10:00Z', 'claude-sonnet-5-5', 'acme-web').write();
 sessionE('e5f4a3b2-0000-4000-8000-0000000000e2', '2026-11-28T08:45:00Z', 'claude-opus-5-5', 'docs-site').write();
+sessionL().write();
+codexNew().write();
 codexF().write();
 codexG().write();
 codexH().write();
@@ -365,7 +430,9 @@ ids, prompts and outputs are invented; tool output is filler text. Marker
 strings (\`PRIVATE-PROMPT-MARKER\`, \`TOOL-OUTPUT-MARKER\`, fake keys) let the
 test-suite prove that none of it reaches a report.
 
-Planted issues: context pressure and automatic compaction, redundant reads,
+Planted issues: a long session where most tokens re-send a very large
+context, polling and notification turns, a file changed outside the agent,
+the newer Codex rollout shape, context pressure and automatic compaction, redundant reads,
 a huge whole-file read, edit mismatches, blind retries, a stuck command,
 rejected tool calls, a subagent, duplicate searches and fetches, a model
 switch, cache rebuilds after idle gaps, an API error, a malformed line,

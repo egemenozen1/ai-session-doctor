@@ -159,7 +159,7 @@ test('bundled examples: every planted issue is detected', async () => {
   const { sessions } = await loadSessions({ paths: [DEMO_DIR] });
   const res = analyzeAll(sessions, prices);
   const found = new Set(res.analyzed.flatMap((a) => rules(a)));
-  for (const r of ['context-pressure', 'auto-compaction', 'context-jumps', 'large-tool-outputs', 'redundant-reads', 'duplicate-calls', 'retry-loops', 'edit-mismatches', 'high-failure-rate', 'cache-rebuilds', 'model-switches', 'user-rejections', 'api-errors']) {
+  for (const r of ['context-pressure', 'auto-compaction', 'context-jumps', 'large-tool-outputs', 'redundant-reads', 'duplicate-calls', 'retry-loops', 'edit-mismatches', 'high-failure-rate', 'cache-rebuilds', 'model-switches', 'user-rejections', 'api-errors', 'long-context-load', 'bookkeeping-turns']) {
     assert.ok(found.has(r), 'missing ' + r);
   }
   const healthy = res.analyzed.find((a) => a.session.id.startsWith('b2e1'));

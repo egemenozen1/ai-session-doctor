@@ -3,7 +3,7 @@
 // through the Redactor here; nothing else from the logs is emitted.
 
 import { PRICING_AS_OF, normalizeModel } from './pricing.js';
-import { THRESHOLDS } from './analyze.js';
+import { THRESHOLDS, findBookkeeping } from './analyze.js';
 import { KINDS } from './tools.js';
 
 export const REPORT_SCHEMA = 'ai-session-doctor/report@1';
@@ -50,6 +50,7 @@ export function buildReport(result, { redactor: red, prices, sources, version, o
     const out = {
       id: red.sessionId(s.id),
       source: s.source,
+      role: s.role || null,
       project: red.project(cwd),
       projectName: red.projectName(cwd),
       branch: red.branch(s.gitBranch),
@@ -62,7 +63,8 @@ export function buildReport(result, { redactor: red, prices, sources, version, o
       models: m.models.map((x) => ({ ...x, model: modelLabel(red, x.model) })),
       metrics: {
         requests: m.requests, mainRequests: m.mainRequests, tokens: m.tokens, cost: m.cost, unpricedTokens: m.unpricedTokens, priced: m.priced,
-        cacheHitRate: m.cacheHitRate, context: m.context,
+        cacheHitRate: m.cacheHitRate, context: m.context, avgContext: m.avgContext, bands: m.bands, costParts: m.costParts,
+        bookkeeping: m.bookkeeping, notifications: m.notifications, subagents: m.subagents,
         compactions: { auto: m.compactions.auto, manual: m.compactions.manual, unknown: m.compactions.unknown, inferred: m.compactions.inferred, total: m.compactions.list.length },
         userTurns: m.userTurns, commands: m.commands, interruptions: m.interruptions, apiErrors: m.apiErrors,
         tools: { calls: m.tools.calls, failures: m.tools.failures, rejected: m.tools.rejected, failureRate: m.tools.failureRate, resultTokens: m.tools.resultTokens, byKind: m.tools.byKind,
@@ -83,6 +85,7 @@ export function buildReport(result, { redactor: red, prices, sources, version, o
       const t0 = s.startedAt ?? 0;
       const modelList = [...new Set(s.requests.map((r) => r.model))];
       const reqs = downsample(s.requests.filter((r) => r.ts != null), 1500);
+      const bkKeys = new Set((findBookkeeping(s)?.list || []).map((x) => x.key));
       const toolNames = [];
       const nameIdx = new Map();
       const tools = s.tools.filter((t) => t.ts != null).slice(0, 4000).map((t) => {
@@ -93,8 +96,8 @@ export function buildReport(result, { redactor: red, prices, sources, version, o
       out.detail = {
         t0,
         models: modelList.map((x) => modelLabel(red, x)),
-        // [t, context, input, cacheRead, cacheWrite, output, modelIdx, side, window]
-        requests: reqs.map((r) => [r.ts - t0, r.context, r.input, r.cacheRead, r.cacheWrite, r.output, modelList.indexOf(r.model), r.side ? 1 : 0, r.window || null]),
+        // [t, context, input, cacheRead, cacheWrite, output, modelIdx, side, window, bookkeeping]
+        requests: reqs.map((r) => [r.ts - t0, r.context, r.input, r.cacheRead, r.cacheWrite, r.output, modelList.indexOf(r.model), r.side ? 1 : 0, r.window || null, bkKeys.has(r.key) ? 1 : 0]),
         // [t, kindIdx, nameIdx, status(0 ok,1 error,2 rejected), est tokens, label, side, errorClass]
         tools,
         toolNames,

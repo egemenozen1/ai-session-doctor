@@ -25,7 +25,35 @@ export const THRESHOLDS = {
   interruptionsMin: 3,
   inferredCompactionDrop: 0.4,
   inferredCompactionMinContext: 50_000,
+  largeContextTokens: 200_000,
+  largeContextShare: 0.5,
+  largeContextMinRequests: 10,
+  replayWindow: 250_000,
+  replayKeep: 30_000,
+  replayMinReduction: 0.15,
+  bookkeepingMin: 8,
+  bookkeepingShare: 0.1,
 };
+
+/** Context-size bands used for the "where do tokens go" breakdown. */
+export const CONTEXT_BANDS = [
+  { label: '<50k', min: 0, max: 50_000 },
+  { label: '50–100k', min: 50_000, max: 100_000 },
+  { label: '100–200k', min: 100_000, max: 200_000 },
+  { label: '200–300k', min: 200_000, max: 300_000 },
+  { label: '300–500k', min: 300_000, max: 500_000 },
+  { label: '≥500k', min: 500_000, max: Infinity },
+];
+
+export function contextBands(requests) {
+  const out = CONTEXT_BANDS.map((b) => ({ label: b.label, min: b.min, requests: 0, tokens: 0, cost: 0 }));
+  for (const r of requests) {
+    const i = CONTEXT_BANDS.findIndex((b) => r.context >= b.min && r.context < b.max);
+    const o = out[i < 0 ? 0 : i];
+    o.requests++; o.tokens += r.input + r.cacheRead + r.cacheWrite + r.output; o.cost += r.cost || 0;
+  }
+  return out;
+}
 
 const T = THRESHOLDS;
 const sum = (arr, f) => arr.reduce((a, x) => a + (f ? f(x) : x), 0);
@@ -45,8 +73,11 @@ export function sessionMetrics(s, prices) {
   const tokens = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0 };
   let cost = 0;
   let unpricedTokens = 0;
+  const costParts = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
   const models = new Map();
   for (const r of s.requests) {
+    const cp = prices.costParts(r.model, r);
+    if (cp) for (const k of Object.keys(costParts)) costParts[k] += cp[k];
     tokens.input += r.input; tokens.cacheRead += r.cacheRead; tokens.cacheWrite += r.cacheWrite; tokens.output += r.output;
     tokens.reasoning += r.reasoning || 0;
     const c = prices.cost(r.model, r);
@@ -105,14 +136,27 @@ export function sessionMetrics(s, prices) {
   for (let i = 1; i < stamps.length; i++) { const g = stamps[i] - stamps[i - 1]; if (g < 15 * 60_000) activeMs += g; }
 
   const sideTokens = sum(s.requests.filter((r) => r.side), (r) => r.input + r.cacheRead + r.cacheWrite + r.output);
+  const agents = new Map();
+  for (const r of s.requests.filter((x) => x.side)) {
+    const a = agents.get(r.agent) || { requests: 0, tokens: 0, startContext: r.context };
+    a.requests++; a.tokens += r.input + r.cacheRead + r.cacheWrite + r.output;
+    agents.set(r.agent, a);
+  }
+  const bk = findBookkeeping(s);
 
   return {
     requests: s.requests.length,
     mainRequests: main.length,
     tokens: { ...tokens, total },
     cost,
+    costParts,
     unpricedTokens,
     priced: unpricedTokens === 0 && s.requests.length > 0,
+    avgContext: main.length ? sum(main, (r) => r.context) / main.length : null,
+    bands: contextBands(s.requests),
+    bookkeeping: bk ? { requests: bk.list.length, polling: bk.polling, notification: bk.notification, context: bk.context, share: main.length ? bk.list.length / main.length : 0 } : null,
+    notifications: s.notifications.length,
+    subagents: { count: agents.size, avgStartContext: agents.size ? sum([...agents.values()], (a) => a.startContext) / agents.size : null, tokens: sideTokens },
     models: [...models.values()].sort((a, b) => b.tokens - a.tokens),
     cacheHitRate: promptTotal > 0 ? tokens.cacheRead / promptTotal : null,
     context: { peak, peakTs, window, windowSource, peakPct: window ? peak / window : null },
@@ -155,8 +199,12 @@ export function findRedundantReads(s) {
   let ci = 0;
   const events = [];
   const perPath = new Map();
+  const ext = (s.externalChanges || []).filter((e) => e.ts != null && e.path);
+  let ei = 0;
   for (const t of s.tools) {
     while (ci < comps.length && t.ts != null && comps[ci] <= t.ts) { state.delete('main'); ci++; }
+    // Files changed outside the agent (reported by the CLI) make the next read legitimate.
+    while (ei < ext.length && t.ts != null && ext[ei].ts <= t.ts) { pathEpoch.set(ext[ei].path, (pathEpoch.get(ext[ei].path) || 0) + 1); ei++; }
     // Only successful writes change a file; a failed edit leaves it as it was.
     if (!t.isError && t.errorClass == null) {
       for (const w of t.writes || []) pathEpoch.set(w, (pathEpoch.get(w) || 0) + 1);
@@ -310,6 +358,45 @@ export function findModelSwitches(s) {
   return out;
 }
 
+/** Main-thread requests that only did bookkeeping: polling/meta tools, or answering a system notification. */
+export function findBookkeeping(s) {
+  if (!s.tools.some((t) => t.reqKey) && !s.requests.some((r) => r.trigger === 'notification')) return null;
+  const byReq = new Map();
+  for (const t of s.tools) if (t.reqKey) { if (!byReq.has(t.reqKey)) byReq.set(t.reqKey, []); byReq.get(t.reqKey).push(t); }
+  const list = [];
+  let polling = 0; let notification = 0;
+  for (const r of s.requests) {
+    if (r.side) continue;
+    const tools = byReq.get(r.key) || [];
+    if (tools.length && tools.every((t) => t.kind === 'meta')) {
+      const isPoll = tools.some((t) => t.polling);
+      if (isPoll) polling++;
+      list.push({ ts: r.ts, key: r.key, context: r.context, reason: isPoll ? 'polling' : 'bookkeeping tools only' });
+    } else if (!tools.length && r.trigger === 'notification') {
+      notification++;
+      list.push({ ts: r.ts, key: r.key, context: r.context, reason: 'reply to a background notification' });
+    }
+  }
+  return { list, polling, notification, context: sum(list, (x) => x.context) };
+}
+
+/**
+ * What-if replay (heuristic): re-run the recorded context growth as if the session had
+ * compacted whenever context exceeded `window`, keeping `keep` tokens. Ignores re-reading
+ * after compaction and summary quality, so it is an estimate, never a promise.
+ */
+export function replayCompaction(requests, window = T.replayWindow, keep = T.replayKeep) {
+  let offset = 0; let prev = null; let actual = 0; let sim = 0; let n = 0;
+  for (const r of requests) {
+    if (prev != null && r.context < prev * 0.6) offset = 0; // a real compaction or clear happened
+    let c = r.context - offset;
+    if (c > window) { offset = r.context - keep; c = keep; n++; }
+    if (c < 0) { offset = 0; c = r.context; }
+    actual += r.context; sim += c; prev = r.context;
+  }
+  return { window, keep, compactions: n, actual, simulated: sim, reduction: actual ? 1 - sim / actual : 0 };
+}
+
 // ------------------------------------------------------------------ findings
 
 function finding(f) {
@@ -333,6 +420,63 @@ export function diagnose(s, m) {
         `Compact deliberately at a natural boundary (${tl.compact}) instead of waiting for the automatic trigger.`,
       ],
       evidence: [{ ts: ctx.peakTs, label: 'Peak context', value: ctx.peak, unit: 'tokens' }],
+    }));
+  }
+
+  const mainReqs = s.requests.filter((r) => !r.side);
+  const heavy = mainReqs.filter((r) => r.context >= T.largeContextTokens);
+  const mainPrompt = sum(mainReqs, (r) => r.context);
+  const heavyShare = mainPrompt ? sum(heavy, (r) => r.context) / mainPrompt : 0;
+  if (heavy.length >= T.largeContextMinRequests && heavyShare >= T.largeContextShare) {
+    const replay = replayCompaction(mainReqs);
+    const avgHeavy = sum(heavy, (r) => r.context) / heavy.length;
+    const heavyCost = sum(heavy, (r) => r.cost || 0);
+    const evidence = [
+      { label: `Requests at ≥${fmtK(T.largeContextTokens)} context`, value: heavy.length, unit: 'requests' },
+      { label: 'Share of prompt tokens they processed', value: Math.round(heavyShare * 1000) / 10, unit: '%' },
+      { label: 'Average context in those requests', value: Math.round(avgHeavy), unit: 'tokens' },
+    ];
+    if (m.cost > 0 && heavyCost > 0) evidence.push({ label: 'Share of the list-price estimate', value: Math.round((heavyCost / m.cost) * 1000) / 10, unit: '%' });
+    if (replay.compactions && replay.reduction >= T.replayMinReduction) {
+      evidence.push({ label: `What-if: compact at ${fmtK(replay.window)} (simulation)`, value: Math.round(replay.reduction * 1000) / 10, unit: '%', note: 'Fewer context tokens re-sent in a replay of this session. Ignores re-reading after compaction and summary quality; not a promised saving.' });
+    }
+    out.push(finding({
+      rule: 'long-context-load', basis: 'measured',
+      severity: heavyShare >= 0.7 && avgHeavy >= 300_000 ? 'high' : 'medium',
+      title: 'Most tokens went into re-sending a very large context',
+      summary: `${heavy.length} requests ran at ≥${fmtK(T.largeContextTokens)} context and processed ${pct(heavyShare)} of this session's prompt tokens (avg ${fmtK(avgHeavy)} per request${m.compactions.list.length ? '' : ', no compaction'}).`,
+      detail: 'Every request re-sends the whole conversation. Prompt caching makes those tokens cheaper, not free: in long sessions the size of the context per request usually drives volume more than model choice or output. Lower raw totals elsewhere are not proof of better efficiency if the work was lighter.',
+      recommendation: [
+        'Treat ~250–300k context as a decision point at a natural boundary: continue, compact with focus instructions, or hand over to a fresh session with a short summary.',
+        s.source === 'codex'
+          ? 'Use /compact at task boundaries, or start a new session per task.'
+          : 'Claude Code can compact earlier than the default: lower the auto-compact window (/autocompact, or autoCompactWindow in settings) and compare a later session.',
+        'Read targeted ranges and filter command output so the context grows more slowly.',
+      ],
+      evidence,
+      tokensInvolved: sum(heavy, (r) => r.context),
+    }));
+  }
+
+  const bk = findBookkeeping(s);
+  if (bk && bk.list.length >= T.bookkeepingMin && bk.list.length / Math.max(1, mainReqs.length) >= T.bookkeepingShare) {
+    out.push(finding({
+      rule: 'bookkeeping-turns', basis: 'heuristic',
+      severity: bk.context >= 5_000_000 ? 'medium' : 'low',
+      title: 'Turns spent waiting or on bookkeeping',
+      summary: `${bk.list.length} of ${mainReqs.length} requests only polled, updated plans/todos, or answered a background notification, re-sending ${fmtK(bk.context)} context tokens in total.`,
+      detail: 'Each turn re-sends the full context even when it does no real work. The request count and context are measured; classifying a turn as bookkeeping is a heuristic based on the tools it called (only status/wait/plan tools) or the input it answered (a system notification).',
+      recommendation: [
+        'Wait for background work in one blocking call, or let agents report once when done, instead of polling.',
+        'Batch status checks and plan updates into turns that also do real work.',
+      ],
+      evidence: [
+        { label: 'Polling turns', value: bk.polling, unit: 'requests' },
+        { label: 'Replies to background notifications', value: bk.notification, unit: 'requests' },
+        { label: 'Bookkeeping-only turns', value: bk.list.length - bk.polling - bk.notification, unit: 'requests' },
+        ...bk.list.slice().sort((a, b) => b.context - a.context).slice(0, 4).map((x) => ({ ts: x.ts, label: x.reason, value: x.context, unit: 'tokens re-sent' })),
+      ],
+      tokensInvolved: bk.context,
     }));
   }
 
@@ -613,8 +757,8 @@ export function analyzeAll(sessions, prices) {
         d.input += r.input; d.cacheRead += r.cacheRead; d.cacheWrite += r.cacheWrite; d.output += r.output; d.cost += r.cost || 0; d.sessions.add(a.session.id);
         daily.set(k, d);
       }
-      const mm = byModel.get(r.model) || { key: r.model, source: a.session.source, requests: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, cost: 0, priced: r.cost != null, sessions: new Set() };
-      mm.requests++; mm.input += r.input; mm.cacheRead += r.cacheRead; mm.cacheWrite += r.cacheWrite; mm.output += r.output; mm.cost += r.cost || 0; mm.sessions.add(a.session.id);
+      const mm = byModel.get(r.model) || { key: r.model, source: a.session.source, requests: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, cost: 0, priced: r.cost != null, sessions: new Set(), ctxSum: 0 };
+      mm.requests++; mm.ctxSum += r.context; mm.input += r.input; mm.cacheRead += r.cacheRead; mm.cacheWrite += r.cacheWrite; mm.output += r.output; mm.cost += r.cost || 0; mm.sessions.add(a.session.id);
       byModel.set(r.model, mm);
     }
   }
@@ -623,8 +767,9 @@ export function analyzeAll(sessions, prices) {
     const g = new Map();
     for (const a of analyzed) {
       const k = keyFn(a);
-      const e = g.get(k) || { key: k, sessions: 0, requests: 0, tokens: 0, cacheRead: 0, prompt: 0, cost: 0, peakPcts: [], findings: 0, high: 0, toolCalls: 0, failures: 0, source: a.session.source };
+      const e = g.get(k) || { key: k, sessions: 0, requests: 0, tokens: 0, cacheRead: 0, prompt: 0, cost: 0, peakPcts: [], findings: 0, high: 0, toolCalls: 0, failures: 0, source: a.session.source, ctxSum: 0, mainReq: 0 };
       e.sessions++; e.requests += a.metrics.requests; e.tokens += a.metrics.tokens.total; e.cost += a.metrics.cost;
+      e.ctxSum += sum(a.session.requests.filter((r) => !r.side), (r) => r.context); e.mainReq += a.metrics.mainRequests;
       e.cacheRead += a.metrics.tokens.cacheRead; e.prompt += a.metrics.tokens.input + a.metrics.tokens.cacheRead + a.metrics.tokens.cacheWrite;
       if (a.metrics.context.peakPct != null) e.peakPcts.push(a.metrics.context.peakPct);
       e.findings += a.findings.length; e.high += a.findings.filter((f) => f.severity === 'high').length;
@@ -635,6 +780,7 @@ export function analyzeAll(sessions, prices) {
       key: e.key, source: e.source, sessions: e.sessions, requests: e.requests, tokens: e.tokens, cost: e.cost,
       cacheHitRate: e.prompt ? e.cacheRead / e.prompt : null,
       avgPeakPct: e.peakPcts.length ? sum(e.peakPcts) / e.peakPcts.length : null,
+      avgContext: e.mainReq ? e.ctxSum / e.mainReq : null,
       findingsPerSession: e.findings / e.sessions, high: e.high,
       failureRate: e.toolCalls ? e.failures / e.toolCalls : null, toolCalls: e.toolCalls,
     })).sort((a, b) => b.tokens - a.tokens);
@@ -666,12 +812,16 @@ export function analyzeAll(sessions, prices) {
   };
   const prompt = totals.tokens.input + totals.tokens.cacheRead + totals.tokens.cacheWrite;
   totals.cacheHitRate = prompt ? totals.tokens.cacheRead / prompt : null;
+  totals.costParts = ['input', 'cacheRead', 'cacheWrite', 'output'].reduce((o, k) => ((o[k] = sum(analyzed, (a) => a.metrics.costParts[k])), o), {});
+  const allMain = analyzed.flatMap((a) => a.session.requests.filter((r) => !r.side));
+  totals.avgContext = allMain.length ? sum(allMain, (r) => r.context) / allMain.length : null;
+  totals.bands = contextBands(analyzed.flatMap((a) => a.session.requests));
 
   return {
     analyzed,
     totals,
     daily: [...daily.values()].map((d) => ({ ...d, sessions: d.sessions.size })).sort((a, b) => a.day.localeCompare(b.day)),
-    byModel: [...byModel.values()].map((m) => ({ ...m, sessions: m.sessions.size, tokens: m.input + m.cacheRead + m.cacheWrite + m.output, cacheHitRate: (m.input + m.cacheRead + m.cacheWrite) ? m.cacheRead / (m.input + m.cacheRead + m.cacheWrite) : null })).sort((a, b) => b.tokens - a.tokens),
+    byModel: [...byModel.values()].map((m) => ({ ...m, sessions: m.sessions.size, avgContext: m.requests ? m.ctxSum / m.requests : null, tokens: m.input + m.cacheRead + m.cacheWrite + m.output, cacheHitRate: (m.input + m.cacheRead + m.cacheWrite) ? m.cacheRead / (m.input + m.cacheRead + m.cacheWrite) : null })).sort((a, b) => b.tokens - a.tokens),
     byProject: group((a) => a.session.cwd || '(unknown project)'),
     bySource: group((a) => a.session.source),
     rules: [...ruleSummary.values()].sort((a, b) => b.high - a.high || b.medium - a.medium || b.sessions - a.sessions),

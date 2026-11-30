@@ -22,6 +22,7 @@ const INJECTED = /^\s*(<environment_context>|<user_instructions>|<permissions|# 
 
 function parseOutput(output) {
   // Returns { text, exitCode, durationMs, success }
+  if (Array.isArray(output)) return { text: output, exitCode: null, durationMs: null, success: null };
   if (output && typeof output === 'object') {
     return { text: output.content ?? '', exitCode: null, durationMs: null, success: output.success ?? null };
   }
@@ -54,6 +55,9 @@ export async function parseCodexFile(file, ctx) {
   let window = null;
   let sawUserEvent = false;
   const fallbackUserTurns = [];
+  let pendingCalls = [];   // tool records since the last token_count (same model response)
+  let reqSeq = 0;
+  let nextTrigger = 'human';
   const pendingId = m ? m[1] : basename(file).replace(/\.jsonl$/i, '');
 
   const builder = (id) => {
@@ -92,6 +96,7 @@ export async function parseCodexFile(file, ctx) {
       }
       case 'turn_context':
         model = p.model || model;
+        if (/^codex-auto-review/.test(String(p.model || ''))) builder().s.role = 'auto-review';
         cwd = p.cwd || cwd;
         builder().meta({ cwd: p.cwd });
         break;
@@ -100,6 +105,9 @@ export async function parseCodexFile(file, ctx) {
         break;
       case 'compacted':
         builder().s.compactions.push({ ts, trigger: 'unknown', preTokens: null, inferred: false });
+        break;
+      case 'world_state':
+      case 'token_usage_record':
         break;
       case 'event_msg':
         handleEvent(builder(), p, ts);
@@ -128,12 +136,13 @@ export async function parseCodexFile(file, ctx) {
         const cls = classifyCodexTool(name, args, cwd || s.s.cwd);
         const id = it.call_id || it.id || null;
         if (id && s.toolIndex.has(id)) break;
-        s.addTool({
+        const rec = s.addTool({
           id, ts, name: name || 'unknown', kind: cls.kind, target: cls.target,
           writes: cls.writes || cls.shell?.writes || [], mutates: !!(cls.mutates || cls.shell?.mutates),
           reads: cls.shell?.reads || (cls.kind === 'read' && cls.target.path ? [{ path: cls.target.path, range: cls.target.range || '' }] : []),
-          inputHash: shortHash(typeof args === 'string' ? parseArgs(args) : args ?? {}), side: false, agent: null,
+          inputHash: shortHash(typeof args === 'string' ? parseArgs(args) : args ?? {}), side: false, agent: null, polling: !!cls.polling,
         });
+        pendingCalls.push(rec);
         break;
       }
       case 'function_call_output':
@@ -150,16 +159,41 @@ export async function parseCodexFile(file, ctx) {
           const cls = classifyError(meas.sample);
           res.isError = cls !== 'rejected' && cls !== 'interrupted';
           res.errorClass = cls;
+        } else if (rec && rec.isError) {
+          res.isError = true; // failure already reported by an item_completed event
         }
+        // Keep only the error class (never the text) in case a later event reports failure.
+        res.pendingClass = classifyError(meas.sample);
         s.resolveTool(it.call_id, res);
+        nextTrigger = 'tool';
         break;
       }
       case 'web_search_call':
         s.addTool({ id: it.id || null, ts, name: 'web_search', kind: 'web', target: { query: it.action?.query }, writes: [], mutates: false, reads: [], inputHash: shortHash(it.action ?? {}), side: false, agent: null });
         break;
+      case 'compaction':
+        s.s.compactions.push({ ts, trigger: 'unknown', preTokens: null, inferred: false });
+        break;
       default:
         break;
     }
+  }
+
+  function applyExit(s, item) {
+    // Codex >= 0.17x reports command results as item_completed/CommandExecution. Its id does
+    // not match the call_id, so match by command text, else the oldest unresolved shell call.
+    const open = s.s.tools.filter((t) => t.kind !== 'edit' && t.kind !== 'meta' && t.target && t.target.command != null && t.exitCode == null);
+    const cmd = typeof item.command === 'string' ? item.command.trim() : Array.isArray(item.command) ? item.command.join(' ') : null;
+    const rec = (cmd && open.find((t) => t.target.command.trim() === cmd || cmd.endsWith(t.target.command.trim()))) || open[0];
+    if (!rec) return;
+    if (typeof item.exit_code === 'number') rec.exitCode = item.exit_code;
+    const failed = item.status === 'failed' || (typeof item.exit_code === 'number' && item.exit_code !== 0);
+    if (failed && rec.errorClass == null) {
+      const cls = rec.pendingClass && rec.pendingClass !== 'error' ? rec.pendingClass : 'error';
+      rec.isError = cls !== 'rejected' && cls !== 'interrupted';
+      rec.errorClass = cls;
+    }
+    if (item.duration && typeof item.duration === 'object' && item.duration.secs != null) rec.durationMs = Math.round(item.duration.secs * 1000 + (item.duration.nanos || 0) / 1e6);
   }
 
   function handleEvent(s, ev, ts) {
@@ -175,15 +209,36 @@ export async function parseCodexFile(file, ctx) {
         lastTotal = total;
         const inputAll = last.input_tokens || 0;
         const cached = Math.min(last.cached_input_tokens || 0, inputAll);
+        // Newer Codex reports cache writes; like cached reads they are part of input_tokens.
+        const written = Math.min(last.cache_write_input_tokens || 0, inputAll - cached);
+        const key = 'cx' + reqSeq++;
         s.addRequest({
-          ts, model: model || 'unknown', input: inputAll - cached, cacheRead: cached, cacheWrite: 0, cacheWrite1h: 0,
+          ts, model: model || 'unknown', input: inputAll - cached - written, cacheRead: cached, cacheWrite: written, cacheWrite1h: 0,
           output: last.output_tokens || 0, reasoning: last.reasoning_output_tokens ?? null,
-          context: inputAll, window: window || null, side: false, agent: null,
+          context: inputAll, window: window || null, side: false, agent: null, key, trigger: nextTrigger, fast: false,
         });
+        if (written) s.s.capabilities.cacheWrites = true;
+        for (const t of pendingCalls) t.reqKey = key;
+        pendingCalls = [];
+        nextTrigger = 'continue';
+        break;
+      }
+      case 'task_started':
+        if (ev.model_context_window) { window = ev.model_context_window; s.s.capabilities.contextWindowReported = true; }
+        break;
+      case 'item_completed': {
+        const item = ev.item || {};
+        if (item.type === 'CommandExecution') applyExit(s, item);
+        else if (item.type === 'UserMessage') {
+          sawUserEvent = true;
+          s.s.userTurns.push({ ts, chars: (Array.isArray(item.content) ? item.content : []).reduce((n, c) => n + (c && typeof c.text === 'string' ? c.text.length : 0), 0), command: false });
+          nextTrigger = 'human';
+        } else if (item.type === 'ContextCompaction') s.s.compactions.push({ ts, trigger: 'unknown', preTokens: null, inferred: false });
         break;
       }
       case 'user_message':
         sawUserEvent = true;
+        nextTrigger = 'human';
         s.s.userTurns.push({ ts, chars: typeof ev.message === 'string' ? ev.message.length : 0, command: false });
         break;
       case 'turn_aborted':
@@ -212,7 +267,13 @@ export async function parseCodexFile(file, ctx) {
   if (b) {
     if (!sawUserEvent) b.s.userTurns.push(...fallbackUserTurns);
     // Drop duplicate compaction records emitted as both item and event.
-    b.s.compactions = b.s.compactions.filter((c, i, a) => i === 0 || c.ts == null || Math.abs(c.ts - (a[i - 1].ts ?? 0)) > 5000);
+    b.s.compactions.sort((x, y) => (x.ts ?? 0) - (y.ts ?? 0));
+    // A compaction record before the first model request is seeded context (e.g. a forked
+    // or review thread), not a compaction that happened during this session.
+    const firstReq = b.s.requests.length ? Math.min(...b.s.requests.map((r) => r.ts ?? Infinity)) : null;
+    if (firstReq != null) b.s.compactions = b.s.compactions.filter((c) => c.ts == null || c.ts >= firstReq);
+    b.s.compactions = b.s.compactions.filter((c, i, a) => i === 0 || c.ts == null || Math.abs(c.ts - (a[i - 1].ts ?? 0)) > 15000);
+    for (const t of b.s.tools) delete t.pendingClass;
     if (!b.s.capabilities.tokens) b.s.warnings.push('This rollout has no token_count events (older Codex format): token, cache and context metrics are unavailable.');
     b.s.stats.lines += stats.lines;
     b.s.stats.malformed += stats.malformed;

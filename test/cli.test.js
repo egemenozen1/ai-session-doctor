@@ -20,7 +20,7 @@ test('--demo writes HTML and JSON and prints a summary', () => {
   assert.ok(existsSync(html));
   const rep = JSON.parse(readFileSync(json, 'utf8'));
   assert.equal(rep.schema, 'ai-session-doctor/report@1');
-  assert.equal(rep.sessions.length, 10);
+  assert.equal(rep.sessions.length, 12);
   assert.ok(readFileSync(html, 'utf8').startsWith('<!doctype html>'));
 });
 

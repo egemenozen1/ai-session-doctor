@@ -6,7 +6,9 @@ ids, prompts and outputs are invented; tool output is filler text. Marker
 strings (`PRIVATE-PROMPT-MARKER`, `TOOL-OUTPUT-MARKER`, fake keys) let the
 test-suite prove that none of it reaches a report.
 
-Planted issues: context pressure and automatic compaction, redundant reads,
+Planted issues: a long session where most tokens re-send a very large
+context, polling and notification turns, a file changed outside the agent,
+the newer Codex rollout shape, context pressure and automatic compaction, redundant reads,
 a huge whole-file read, edit mismatches, blind retries, a stuck command,
 rejected tool calls, a subagent, duplicate searches and fetches, a model
 switch, cache rebuilds after idle gaps, an API error, a malformed line,
