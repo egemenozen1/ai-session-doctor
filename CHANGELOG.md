@@ -8,6 +8,8 @@ First release.
 - Metrics: tokens by class, cache reuse, API list-price estimate, context peak against the window, compactions, tool usage and failures, subagent share.
 - 17 diagnostics, including long-context load (with a labelled what-if compaction replay) and bookkeeping turns, with measured/heuristic/mixed labels, evidence and recommendations.
 - Single-file HTML dashboard: overview with token and estimate composition and context bands, sessions map, per-session context trace and tool timeline, findings, compare mode (sessions, models, projects, tools), method. Dark and light themes, responsive with mobile navigation, motion that respects reduced-motion.
+- "Chart" visual identity: diagnostic-report layout with serif display type (Instrument Serif), Geist and Geist Mono, paper and ink themes, one signal colour, numbered figures, ECG-paper context trace, case-note findings, frosted mobile navigation. Motion-based word reveals, count-ups, scroll-triggered chart draw-ins and View Transitions between pages; all off under reduced motion.
+- Fonts, Lucide icons and Motion are bundled into each report at build time (`npm run build:ui`); license notices travel with the report. Still zero runtime dependencies and no network access.
 - Compatibility with Claude Code 2.1 and Codex CLI 0.17x logs (exec/CommandExecution exit codes, wait/poll calls, compaction items, auto-review threads, background notifications, external file edits, fast mode).
 - JSON export, share-safe mode, secret scrubbing, custom price tables.
 - Synthetic example sessions and a test-suite covering parsing, diagnostics, privacy and the CLI.

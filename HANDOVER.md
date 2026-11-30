@@ -1,14 +1,15 @@
 # HANDOVER
 
-_Last updated: 2026-11-30 (sprint 2: design and quality upgrade)_
+_Last updated: 2026-11-30 (sprint 3: visual identity "Chart" and release prep)_
 
 ## State
 0.1.0 complete, not published. Local git repository only (no remote).
 
 - Parsers: Claude Code 2.1 (sidechains, compaction boundaries, de-dup of split/resumed lines, background notifications, `edited_text_file` external edits, fast mode) and Codex (legacy, current, 0.17x: `exec` + `CommandExecution` exit codes, wait/poll calls, `compaction` items, auto-review threads). Own LF line splitter (readline split on U+2028 and broke lines).
 - 17 detectors in `src/analyze.js` (THRESHOLDS at top). New in sprint 2: `long-context-load` (measured, with a what-if compaction replay labelled as simulation) and `bookkeeping-turns` (heuristic). Context bands per session and in totals.
-- Dashboard redesigned ("clinical monitor" identity: navy, electric blue and cyan, bento layout): Overview (diagnosis, biggest lever, token vs estimate composition, context bands, daily), Sessions (map + table), Session (context trace, tool timeline, findings with evidence), Findings, Compare (`#/compare/<idx>`: sessions/models/projects/tools), Method. Dark/light, mobile bottom nav at ≤900px, native motion (WAAPI/CSS, View Transitions theme reveal), reduced-motion and `?motion=off` / `?theme=` switches.
-- Tests: `npm test`: 52 passing (Node 24.22, Windows 11), incl. `test/realworld.test.js` with synthetic reproductions of the real-log defects.
+- Dashboard identity "Chart" (sprint 3, chosen from three concepts: A Chart / B Aura glass / C Instrument olive+lime; prototypes kept locally in gitignored `design-concepts/`): diagnostic-report layout, Instrument Serif + Geist + Geist Mono, paper (light) and ink (dark) themes, one signal red, numbered figures, ECG-paper context trace, Rx list, case-note findings, frosted mobile bar/bottom nav. Motion (word reveal, count-up, scroll-triggered draw-ins), View Transitions between pages, reduced-motion and `?motion=off` / `?theme=` switches.
+- Build: `npm run build:ui` (esbuild) bundles `src/ui/app.js` with Motion + Lucide into the committed `src/ui/dist/` (app.js ~134 KB, fonts.css ~167 KB base64 woff2, NOTICES.txt). Report ~450 KB. CSP adds `font-src data:`. React Bits not used (MIT + Commons Clause), GSAP not used (non-OSI license, Motion covers the need). CI job `ui-bundle` fails if dist is stale.
+- Tests: `npm test`: 53 passing (Node 24.22, Windows 11), incl. `test/realworld.test.js` with synthetic reproductions of the real-log defects.
 - Screenshots in `docs/screenshots/` (headless Edge via `npm run screenshots`; uses `?motion=off`). Mobile is not screenshotted (headless minimum width ~500px); verified in the browser pane at 375px.
 
 ## Real-log check (sprint 2, read-only, aggregates only)
@@ -16,9 +17,9 @@ _Last updated: 2026-11-30 (sprint 2: design and quality upgrade)_
 
 ## Not yet verified
 - Node 18/20 and macOS/Linux: CI matrix in `.github/workflows/ci.yml`, not run (no remote).
-- Git identity for publication: see the report of sprint 2; the existing commits use the global git identity.
+- Animations are verified in code and headless rendering only (the browser pane was hidden); smoothness on a real screen needs a look.
 
 ## Next steps (proposed)
-1. Decide the public git identity (e.g. GitHub noreply) before creating the remote.
+1. Git identity: repo-local GitHub noreply set; both earlier commits rewritten to it (sprint 3).
 2. Create the GitHub repo, push, let CI run; then `npm publish` (name `ai-session-doctor` was free on 2026-11-30).
 3. Price table (`src/pricing.js`, as of 2026-11-03) needs periodic review.

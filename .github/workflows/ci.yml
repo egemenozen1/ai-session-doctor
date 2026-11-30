@@ -19,3 +19,14 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm test
       - run: node bin/cli.js --demo --quiet --out demo.html --json demo.json
+  ui-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build:ui
+      - name: Committed UI bundle is up to date
+        run: git diff --exit-code -- src/ui/dist

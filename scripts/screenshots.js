@@ -30,12 +30,12 @@ execFileSync(process.execPath, [join(ROOT, 'bin', 'cli.js'), '--demo', '--quiet'
 mkdirSync(OUT, { recursive: true });
 
 const shots = [
-  ['overview-dark', '?motion=off&theme=dark#/overview', 1440, 1640],
-  ['overview-light', '?motion=off&theme=light#/overview', 1440, 1640],
-  ['session-dark', '?motion=off&theme=dark#/session/SESSION', 1440, 2700],
-  ['findings-dark', '?motion=off&theme=dark#/findings', 1440, 1500],
-  ['compare-light', '?motion=off&theme=light#/compare', 1440, 1000],
-  ['sessions-light', '?motion=off&theme=light#/sessions', 1440, 1500],
+  ['overview-light', '?motion=off&theme=light#/overview', 1440, 2080],
+  ['overview-dark', '?motion=off&theme=dark#/overview', 1440, 1240],
+  ['session-light', '?motion=off&theme=light#/session/SESSION', 1440, 2260],
+  ['findings-dark', '?motion=off&theme=dark#/findings', 1440, 1400],
+  ['sessions-light', '?motion=off&theme=light#/sessions', 1440, 1240],
+  ['compare-dark', '?motion=off&theme=dark#/compare', 1440, 1220],
 ];
 import(pathToFileURL(join(ROOT, 'src', 'index.js'))).then(async ({ analyze }) => {
   const { report } = await analyze({ demo: true });

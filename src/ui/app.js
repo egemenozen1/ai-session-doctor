@@ -1,6 +1,10 @@
-/* Session Doctor dashboard. Vanilla JS + SVG, no dependencies, no network.
+/* Session Doctor dashboard. DOM + SVG built by hand; bundled by scripts/build-ui.js
+   with Motion (animation) and Lucide (icons). No network access at runtime.
    All log-derived strings are inserted with textContent, never as HTML.
-   Motion: Web Animations API + CSS, disabled under prefers-reduced-motion. */
+   Motion is disabled under prefers-reduced-motion and with ?motion=off. */
+import { animate, stagger, inView } from 'motion';
+import { Activity, Rows3, Stethoscope, Columns2, FlaskConical, Moon, Sun, ArrowLeft, ChevronRight, Download, Printer, GitCompareArrows } from 'lucide';
+
 (() => {
   'use strict';
 
@@ -54,9 +58,9 @@
   }
   const sum = (a, f) => a.reduce((n, x) => n + (f ? f(x) : x), 0);
 
-  const SOURCE = { 'claude-code': { label: 'Claude Code', color: 'var(--s2)' }, codex: { label: 'Codex', color: 'var(--s7)' } };
+  const SOURCE = { 'claude-code': { label: 'Claude Code', color: 'var(--s2)' }, codex: { label: 'Codex', color: 'var(--s1)' } };
   const TOKEN_CLASSES = [
-    { key: 'cacheRead', label: 'Cache read', color: 'var(--s3)' },
+    { key: 'cacheRead', label: 'Cache read', color: 'var(--c-read)' },
     { key: 'cacheWrite', label: 'Cache write', color: 'var(--s2)' },
     { key: 'input', label: 'Input (uncached)', color: 'var(--s1)' },
     { key: 'output', label: 'Output', color: 'var(--s4)' },
@@ -66,7 +70,6 @@
     search: { label: 'Search', color: 'var(--s4)' }, agent: { label: 'Subagent', color: 'var(--s5)' }, mcp: { label: 'MCP', color: 'var(--s6)' },
     web: { label: 'Web', color: 'var(--s7)' }, meta: { label: 'Wait / plan', color: 'var(--muted)' }, other: { label: 'Other', color: 'var(--muted)' },
   };
-  const BAND_COLORS = ['var(--o1)', 'var(--o2)', 'var(--o3)', 'var(--o4)', 'var(--o5)', 'var(--o6)'];
   const BASIS_HELP = {
     measured: 'Measured: read directly from the log (token counts, error flags, exit codes, timestamps).',
     heuristic: 'Heuristic: an interpretation of logged events. Useful, but it can be wrong — check the evidence.',
@@ -76,43 +79,64 @@
   const sevRank = { high: 0, medium: 1, low: 2 };
   const LARGE = R.methodology.thresholds.largeContextTokens || 200000;
 
-  const ICONS = {
-    overview: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
-    sessions: 'M4 6h16M4 12h16M4 18h10',
-    findings: 'M3 12h4l2.5-6 4 12 2.5-6H21',
-    compare: 'M5 20V9M12 20V4M19 20v-7',
-    method: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
-  };
-  const icon = (name) => s('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, s('path', { d: ICONS[name] }));
+  // Lucide icon nodes ([tag, attrs][]) rendered with s(), so icons stay plain inline SVG.
+  const ICONS = { overview: Activity, sessions: Rows3, findings: Stethoscope, compare: Columns2, method: FlaskConical, moon: Moon, sun: Sun, back: ArrowLeft, chev: ChevronRight, download: Download, print: Printer, vs: GitCompareArrows };
+  const icon = (name) => s('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+    (ICONS[name] || []).map(([tag, attrs]) => s(tag, attrs)));
+  const chev = () => h('span', { class: 'chev' }, icon('chev'));
 
-  // ------------------------------------------------------------ motion
+  // ------------------------------------------------------------ motion (Motion library)
   const EASE = 'cubic-bezier(.2, .8, .2, 1)';
+  const SPRING = { type: 'spring', stiffness: 260, damping: 30, mass: 0.9 };
+  /** Staggered entrance for a page's blocks: rise, unblur, fade. */
   function enter(nodes) {
-    if (reduced || !Element.prototype.animate) return;
-    let i = 0;
-    for (const n of nodes) {
-      if (!(n instanceof Element)) continue;
-      n.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 480, delay: Math.min(i++, 12) * 40, easing: EASE, fill: 'backwards' });
-    }
+    if (reduced) return;
+    const els = [...nodes].filter((n) => n instanceof Element).slice(0, 18);
+    if (!els.length) return;
+    animate(els, { opacity: [0, 1], y: [14, 0], filter: ['blur(4px)', 'blur(0px)'] }, { ...SPRING, delay: stagger(0.045) });
+  }
+  /** Word-by-word reveal for display headlines (text stays in textContent). */
+  function revealWords(el) {
+    if (reduced) return el;
+    const words = [];
+    const walk = (node) => {
+      for (const c of [...node.childNodes]) {
+        if (c.nodeType === 3) {
+          const parts = c.textContent.split(/(\s+)/);
+          const frag = document.createDocumentFragment();
+          for (const p of parts) { if (!p) continue; if (/^\s+$/.test(p)) frag.append(p); else { const w = h('span', { class: 'w', text: p }); words.push(w); frag.append(w); } }
+          c.replaceWith(frag);
+        } else if (c.nodeType === 1) walk(c);
+      }
+    };
+    walk(el);
+    requestAnimationFrame(() => animate(words, { opacity: [0, 1], y: ['0.35em', '0em'], filter: ['blur(6px)', 'blur(0px)'] }, { duration: 0.7, ease: [0.2, 0.8, 0.2, 1], delay: stagger(0.055, { startDelay: 0.1 }) }));
+    return el;
   }
   function countUp(el, to, fmt) {
     el.textContent = fmt(to);
     if (reduced || !isFinite(to) || to === 0) return;
-    const t0 = performance.now(), dur = 900;
-    const step = (now) => {
-      const p = Math.min(1, (now - t0) / dur);
-      const e = 1 - Math.pow(1 - p, 4);
-      el.textContent = fmt(to * e);
-      if (p < 1) requestAnimationFrame(step); else el.textContent = fmt(to);
-    };
-    requestAnimationFrame(step);
+    el.textContent = fmt(0);
+    inView(el, () => { animate(0, to, { duration: 1.1, ease: [0.16, 1, 0.3, 1], onUpdate: (v) => { el.textContent = fmt(v); }, onComplete: () => { el.textContent = fmt(to); } }); });
   }
-  function drawIn(path, delay = 0) {
+  /** Run fn once the element scrolls into view (immediately when motion is off). */
+  function whenVisible(el, fn) {
+    if (reduced || typeof IntersectionObserver === 'undefined') { fn(); return; }
+    let done = false;
+    inView(el, () => { if (!done) { done = true; fn(); } }, { amount: 0.15 });
+  }
+  /** Pen-stroke draw-in for a line; hidden until its chart is on screen. */
+  function drawIn(path, delay = 0, box = null, duration = 1400) {
     if (reduced || !path.getTotalLength) return;
-    const len = path.getTotalLength();
-    if (!len) return;
-    path.style.strokeDasharray = `${len}`;
-    path.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: 1100, delay, easing: EASE, fill: 'backwards' }).finished.then(() => { path.style.strokeDasharray = ''; }).catch(() => {});
+    requestAnimationFrame(() => {
+      const len = path.getTotalLength();
+      if (!len) return;
+      path.style.strokeDasharray = `${len}`;
+      path.style.strokeDashoffset = `${len}`;
+      const run = () => path.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration, delay, easing: EASE, fill: 'forwards' }).finished
+        .then(() => { path.style.strokeDasharray = ''; path.style.strokeDashoffset = ''; }).catch(() => {});
+      box && box.whenShown ? box.whenShown(run) : run();
+    });
   }
   function expand(el, open) {
     if (reduced || !el.animate) { el.hidden = !open; return; }
@@ -150,7 +174,7 @@
   }
   function barCell(v, max, label, color) {
     const w = max > 0 ? Math.max(2, (v / max) * 100) : 0;
-    return h('span', { class: 'bar-cell' }, h('span', { class: 'num', text: label }), h('span', { class: 'bar-track' }, h('span', { class: 'bar', style: { width: w + '%', background: color || 'var(--s1)' } })));
+    return h('span', { class: 'bar-cell' }, h('span', { class: 'num', text: label }), h('span', { class: 'bar-track' }, h('span', { class: 'bar', style: { width: w + '%', background: color || 'var(--band-lo)' } })));
   }
   function sourceChip(src) { const st = SOURCE[src] || { label: src, color: 'var(--muted)' }; return h('span', { class: 'chip' }, h('span', { class: 'sw', style: { background: st.color } }), st.label); }
   function roleChip(x) { return x.role === 'auto-review' ? h('span', { class: 'chip', title: 'An automated review thread run by the CLI, not an interactive session.', text: 'auto-review' }) : null; }
@@ -173,20 +197,24 @@
 
   // ------------------------------------------------------------ charts
   let observers = [];
+  /** Responsive SVG chart. Entrance animations wait until the chart is on screen (.play). */
   function mountChart(drawFn) {
     const box = h('div', { class: 'chart' });
     let lastW = 0, first = true;
+    const onShow = [];
+    box.whenShown = (fn) => (box.classList.contains('play') ? fn() : onShow.push(fn));
     const draw = () => {
       const w = Math.floor(box.clientWidth);
       if (!w || Math.abs(w - lastW) < 2) return;
       lastW = w;
-      box.replaceChildren(drawFn(w, first));
+      box.replaceChildren(drawFn(w, first, box));
       first = false;
     };
     const ro = new ResizeObserver(draw);
     ro.observe(box);
     observers.push(ro);
     requestAnimationFrame(draw);
+    whenVisible(box, () => { box.classList.add('play'); onShow.splice(0).forEach((fn) => fn()); });
     return box;
   }
   function niceTicks(max, count = 4) {
@@ -224,25 +252,25 @@
   /** Hero pulse: one beat per day, height = that day's tokens. Decorative but data-driven. */
   function heroTrace() {
     const days = R.daily.length ? R.daily : [{ input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }];
-    const W = 600, H = 58, mid = 34;
+    const W = 1200, H = 46, mid = 30;
     const tot = days.map((d) => d.input + d.cacheRead + d.cacheWrite + d.output);
     const max = Math.max(1, ...tot);
     const seg = W / days.length;
     let d = `M0 ${mid}`;
     days.forEach((_, i) => {
-      const x0 = i * seg, amp = 6 + (tot[i] / max) * 26;
-      d += ` L${(x0 + seg * 0.35).toFixed(1)} ${mid} L${(x0 + seg * 0.45).toFixed(1)} ${(mid - amp).toFixed(1)} L${(x0 + seg * 0.55).toFixed(1)} ${(mid + amp * 0.45).toFixed(1)} L${(x0 + seg * 0.62).toFixed(1)} ${mid}`;
+      const x0 = i * seg, amp = 4 + (tot[i] / max) * 24;
+      d += ` L${(x0 + seg * 0.40).toFixed(1)} ${mid} L${(x0 + seg * 0.46).toFixed(1)} ${(mid - amp).toFixed(1)} L${(x0 + seg * 0.52).toFixed(1)} ${(mid + amp * 0.42).toFixed(1)} L${(x0 + seg * 0.57).toFixed(1)} ${mid}`;
     });
     d += ` L${W} ${mid}`;
     const path = s('path', { d });
-    const svg = s('svg', { class: 'trace', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' }, path);
-    requestAnimationFrame(() => drawIn(path, 150));
+    const svg = s('svg', { class: 'pulse-line', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' }, s('line', { class: 'base', x1: 0, x2: W, y1: mid, y2: mid }), path);
+    drawIn(path, 350, null, 2200);
     return svg;
   }
 
   function dailyChart(days) {
     return mountChart((W, first) => {
-      const H = 250, m = { l: 46, r: 8, t: 10, b: 28 };
+      const H = 300, m = { l: 46, r: 8, t: 10, b: 28 };
       const iw = W - m.l - m.r, ih = H - m.t - m.b;
       const totals = days.map((d) => d.input + d.cacheWrite + d.cacheRead + d.output);
       const ticks = niceTicks(Math.max(1, ...totals));
@@ -284,25 +312,31 @@
     const total = sum(bands, (b) => b.tokens) || 1;
     const totalCost = sum(bands, (b) => b.cost);
     return mountChart((W, first) => {
-      const H = 240, m = { l: 8, r: 8, t: 46, b: 44 };
+      const H = 260, m = { l: 4, r: 4, t: 40, b: 44 };
       const iw = W - m.l - m.r, ih = H - m.t - m.b;
       const shares = bands.map((b) => b.tokens / total);
-      const ymax = Math.max(0.05, ...shares) * 1.08;
-      const band = iw / bands.length, bw = Math.min(64, band * 0.62);
+      const ymax = Math.max(0.05, ...shares) * 1.06;
+      const band = iw / bands.length, bw = Math.min(72, band * 0.7);
       const y = (v) => m.t + ih - (v / ymax) * ih;
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Share of tokens by context size per request' });
       const zi = bands.findIndex((b) => b.min >= LARGE);
       if (zi >= 0) {
         const zx = m.l + band * zi;
-        svg.append(s('rect', { class: 'zone', x: zx, y: 2, width: W - m.r - zx, height: m.t + ih - 2, rx: 10 }));
-        svg.append(s('text', { class: 'zone-text', x: zx + 10, y: 18, text: `LARGE CONTEXT ≥${fmtTok(LARGE)}` }));
+        const zshare = sum(shares.slice(zi));
+        svg.append(s('rect', { class: 'zone', x: zx, y: 6, width: W - m.r - zx, height: m.t + ih - 6 }));
+        svg.append(s('line', { class: 'zone-edge', x1: zx, x2: zx, y1: 6, y2: m.t + ih }));
+        const avail = W - m.r - zx - 12, long = `≥${fmtTok(LARGE)} CONTEXT · ${fmtPct(zshare)} OF TOKENS`, short = `≥${fmtTok(LARGE)} · ${fmtPct(zshare)}`;
+        const label = long.length * 7 <= avail ? long : short;
+        const fits = label.length * 7 <= avail;
+        svg.append(s('text', { class: 'zone-text', x: fits ? zx + 8 : W - m.r - 4, 'text-anchor': fits ? 'start' : 'end', y: 20, text: label }));
       }
       bands.forEach((b, i) => {
-        const cx = m.l + band * i + band / 2, top = y(shares[i]);
-        if (shares[i] > 0) svg.append(s('path', { class: first ? 'grow' : '', style: { '--i': i * 3 }, d: roundTop(cx - bw / 2, top, bw, y(0) - top, 5), fill: BAND_COLORS[i] }));
-        svg.append(s('text', { x: cx, y: top - 6, 'text-anchor': 'middle', style: { 'font-weight': '600', fill: 'var(--text)' }, text: shares[i] ? fmtPct(shares[i]) : '' }));
-        svg.append(s('text', { x: cx, y: H - 24, 'text-anchor': 'middle', style: { fill: 'var(--text-2)' }, text: b.label }));
-        svg.append(s('text', { x: cx, y: H - 9, 'text-anchor': 'middle', text: `${fmtInt(b.requests)} req` }));
+        const cx = m.l + band * i + band / 2, top = y(shares[i]), hi = b.min >= LARGE;
+        if (shares[i] > 0) svg.append(s('path', { class: first ? 'grow' : '', style: { '--i': i * 3 }, d: roundTop(cx - bw / 2, top, bw, y(0) - top, 2), fill: hi ? 'var(--band-hi)' : 'var(--band-lo)' }));
+        svg.append(s('text', { class: 'val' + (hi ? ' hi' : ''), x: cx, y: top - 7, 'text-anchor': 'middle', text: shares[i] ? fmtPct(shares[i]) : '' }));
+        const narrow = band < 64;
+        svg.append(s('text', { class: 'axis-strong', x: cx, y: H - 24, 'text-anchor': 'middle', text: narrow ? (i === 0 ? b.label : fmtTok(b.min) + '+') : b.label }));
+        svg.append(s('text', { x: cx, y: H - 9, 'text-anchor': 'middle', text: narrow ? fmtInt(b.requests) : `${fmtInt(b.requests)} req` }));
       });
       svg.append(s('line', { class: 'baseline', x1: m.l, x2: W - m.r, y1: y(0), y2: y(0) }));
       svg.append(hitLayer(svg, W, H, (e, px) => {
@@ -322,8 +356,8 @@
     const dur = Math.max(1, sess.durationMs || 0, ...d.requests.map((r) => r[0]), ...d.tools.map((t) => t[0]));
     const win = sess.metrics.context.window, peak = sess.metrics.context.peak;
     const gid = nextId('tf');
-    return mountChart((W, first) => {
-      const H = 280, m = { l: 52, r: 14, t: 18, b: 28 };
+    return mountChart((W, first, box) => {
+      const H = 300, m = { l: 52, r: 14, t: 18, b: 28 };
       const iw = W - m.l - m.r, ih = H - m.t - m.b;
       const showWin = win && peak / win >= 0.55;
       const ticks = niceTicks(Math.max(peak * 1.12, showWin ? win * 1.04 : 0, 1000));
@@ -331,12 +365,18 @@
       const x = (t) => m.l + (t / dur) * iw;
       const y = (v) => m.t + ih - (Math.min(v, ymax) / ymax) * ih;
       const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Context size per request over the session' },
-        s('defs', null, s('linearGradient', { id: gid, x1: 0, y1: 0, x2: 0, y2: 1 }, s('stop', { offset: '0%', 'stop-color': 'var(--trace)', 'stop-opacity': '0.28' }), s('stop', { offset: '100%', 'stop-color': 'var(--trace)', 'stop-opacity': '0' }))));
+        s('defs', null, s('linearGradient', { id: gid, x1: 0, y1: 0, x2: 0, y2: 1 }, s('stop', { offset: '0%', 'stop-color': 'var(--trace)', 'stop-opacity': '0.16' }), s('stop', { offset: '100%', 'stop-color': 'var(--trace)', 'stop-opacity': '0' }))));
+      // ECG paper: a fine minor grid and a major grid every fifth line, plot area only.
+      const ecg = s('g', { 'aria-hidden': 'true' });
+      for (let gx = 0, k = 0; gx <= iw + 0.5; gx += 10, k++) ecg.append(s('line', { class: k % 5 ? 'ecg-minor' : 'ecg-major', x1: m.l + gx, x2: m.l + gx, y1: m.t, y2: m.t + ih }));
+      for (let gy = 0, k = 0; gy <= ih + 0.5; gy += 10, k++) ecg.append(s('line', { class: k % 5 ? 'ecg-minor' : 'ecg-major', x1: m.l, x2: m.l + iw, y1: m.t + ih - gy, y2: m.t + ih - gy }));
+      svg.append(ecg);
       if (ymax > LARGE) {
         svg.append(s('rect', { class: 'zone', x: m.l, y: m.t, width: iw, height: y(LARGE) - m.t }));
+        svg.append(s('line', { class: 'zone-edge', x1: m.l, x2: W - m.r, y1: y(LARGE), y2: y(LARGE) }));
         svg.append(s('text', { class: 'zone-text', x: m.l + 8, y: Math.min(y(LARGE) - 6, m.t + 14), text: `LARGE-CONTEXT ZONE ≥${fmtTok(LARGE)}` }));
       }
-      for (const t of ticks) { svg.append(s('line', { class: 'grid-line', x1: m.l, x2: W - m.r, y1: y(t), y2: y(t) }), s('text', { x: m.l - 8, y: y(t) + 4, 'text-anchor': 'end', text: fmtTok(t) })); }
+      for (const t of ticks) svg.append(s('text', { x: m.l - 8, y: y(t) + 4, 'text-anchor': 'end', text: fmtTok(t) }));
       timeAxis(svg, dur, x, H - 8, iw);
       if (showWin) { svg.append(s('line', { class: 'window-line', x1: m.l, x2: W - m.r, y1: y(win), y2: y(win) }), s('text', { x: W - m.r, y: y(win) - 6, 'text-anchor': 'end', text: `window ${fmtTok(win)}` })); }
       for (const c of d.compactions) {
@@ -366,10 +406,10 @@
         dot.setAttribute('cx', x(best[0])); dot.setAttribute('cy', y(best[1])); dot.setAttribute('visibility', 'visible');
         showTip(e, () => [h('div', { class: 't-title', text: fmtTime(d.t0 + best[0]) + ' · +' + fmtDur(best[0]) }),
           tRow('Context', fmtInt(best[1]) + ' tokens', 'var(--trace)'), best[8] ? tRow('Window used', fmtPct(best[1] / best[8], 1)) : null,
-          tRow('Cache read', fmtTok(best[3]), 'var(--s3)'), tRow('Cache write', fmtTok(best[4]), 'var(--s2)'), tRow('Input (uncached)', fmtTok(best[2]), 'var(--s1)'), tRow('Output', fmtTok(best[5]), 'var(--s4)'),
+          tRow('Cache read', fmtTok(best[3]), 'var(--c-read)'), tRow('Cache write', fmtTok(best[4]), 'var(--s2)'), tRow('Input (uncached)', fmtTok(best[2]), 'var(--s1)'), tRow('Output', fmtTok(best[5]), 'var(--s4)'),
           best[9] ? h('div', { class: 't-sub', text: 'Bookkeeping or waiting turn' }) : null, h('div', { class: 't-sub', text: d.models[best[6]] || '' })]);
       }));
-      if (first && line) requestAnimationFrame(() => drawIn(line));
+      if (first && line) drawIn(line, 0, box, 1800);
       return svg;
     });
   }
@@ -461,7 +501,7 @@
 
   /** Context traces of several sessions overlaid by request number. */
   function overlayChart(list, colors) {
-    return mountChart((W, first) => {
+    return mountChart((W, first, box) => {
       const H = 280, m = { l: 52, r: 16, t: 14, b: 30 };
       const iw = W - m.l - m.r, ih = H - m.t - m.b;
       const series = list.map((x) => (x.detail ? x.detail.requests.filter((r) => !r[7]).map((r) => r[1]) : []));
@@ -477,7 +517,7 @@
         if (!sr.length) return;
         const p = s('path', { d: 'M' + sr.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('L'), fill: 'none', stroke: colors[k], 'stroke-width': 2, 'stroke-linejoin': 'round' });
         svg.append(p);
-        if (first) requestAnimationFrame(() => drawIn(p, k * 120));
+        if (first) drawIn(p, k * 160, box);
       });
       svg.append(s('line', { class: 'baseline', x1: m.l, x2: W - m.r, y1: y(0), y2: y(0) }));
       svg.append(hitLayer(svg, W, H, (e, px) => {
@@ -491,10 +531,10 @@
   }
 
   // ------------------------------------------------------------ blocks
-  function kpi(label, value, fmt, foot, extra, cls) {
-    const v = h('div', { class: 'kpi-value' });
+  function kpi(label, value, fmt, foot) {
+    const v = h('div', { class: 'kpi-value num' });
     if (typeof value === 'number' && fmt) countUp(v, value, fmt); else v.textContent = value;
-    return h('div', { class: 'card kpi lift ' + (cls || '') }, h('div', { class: 'kpi-label', text: label }), v, extra || null, foot ? h('div', { class: 'kpi-foot', text: foot }) : null);
+    return h('div', { class: 'kpi' }, h('div', { class: 'kpi-label', text: label }), v, foot ? h('div', { class: 'kpi-foot', text: foot }) : null);
   }
   function mixBar(obj, classes) {
     const total = sum(classes, (c) => obj[c.key] || 0) || 1;
@@ -520,7 +560,7 @@
     if (total && big / total >= 0.3) parts.push([h('b', { text: fmtPct(big / total) }), ` of all tokens were processed in requests carrying ≥${fmtTok(LARGE)} of context. Context size per request is the main driver of volume here.`]);
     const tTot = sum(TOKEN_CLASSES, (c) => tokens[c.key] || 0), cTot = sum(TOKEN_CLASSES, (c) => costParts[c.key] || 0);
     if (tTot && cTot) parts.push([' Cache reads are ', h('b', { text: fmtPct(tokens.cacheRead / tTot) }), ' of tokens but ', h('b', { text: fmtPct(costParts.cacheRead / cTot) }), ' of the list-price estimate.']);
-    return parts.length ? h('p', { class: 'insight' }, parts) : null;
+    return parts.length ? h('p', { class: 'lede' }, parts) : null;
   }
 
   function findingCard(f) {
@@ -536,7 +576,7 @@
         h('td', { class: 'n num' }, e.value != null ? `${e.unit === '%' ? e.value + '%' : e.unit && /token/.test(e.unit) ? fmtTok(e.value) : fmtInt(e.value)}${e.unit && e.unit !== '%' ? ' ' + e.unit : ''}` : '–', e.tokens != null && !/token/.test(e.unit || '') ? h('div', { class: 'cell-sub', text: '~' + fmtTok(e.tokens) + ' est. tokens' }) : null),
         h('td', { class: 'cell-sub' }, e.note || '', e.contributors && e.contributors.length ? h('div', null, e.contributors.map((c) => h('div', { class: 'mono', text: `${c.tool}${c.target ? ' · ' + c.target : ''} · ~${fmtTok(c.tokens)}` }))) : null)))))) : null;
     const evBox = evTable ? h('div', { class: 'evidence', hidden: true }, h('div', { class: 'evidence-inner' }, evTable)) : null;
-    const toggle = evBox ? h('button', { class: 'ev-toggle', type: 'button', 'aria-expanded': 'false' }, h('span', { class: 'chev', text: '›' }), `Evidence (${ev.length})`) : null;
+    const toggle = evBox ? h('button', { class: 'ev-toggle', type: 'button', 'aria-expanded': 'false' }, chev(), `Evidence (${ev.length})`) : null;
     if (toggle) toggle.addEventListener('click', () => { const open = toggle.getAttribute('aria-expanded') !== 'true'; toggle.setAttribute('aria-expanded', String(open)); expand(evBox, open); });
     return h('article', { class: 'finding ' + f.severity },
       h('div', { class: 'finding-head' }, h('div', { class: 'finding-bar' }),
@@ -559,27 +599,49 @@
   }
 
   // ------------------------------------------------------------ pages
+  function masthead() {
+    const range = R.scope.firstTs ? `${fmtShort(R.scope.firstTs)} – ${fmtDate(R.scope.lastTs)}` : 'No sessions';
+    return h('div', { class: 'masthead' }, h('span', null, R.demo ? h('span', { class: 'sig', text: 'Demo · synthetic data' }) : 'Diagnostic report', ` · ${R.totals.sessions} sessions`),
+      h('span', { text: range }), h('span', { text: R.privacy === 'share' ? 'Share-safe export' : 'Local · offline · no telemetry' }));
+  }
+  const vitals = (cells) => h('div', { class: 'vitals', style: { '--cols': String(cells.length) } }, cells);
+
   function pageOverview() {
     const T = R.totals;
     const affected = R.sessions.filter((x) => x.findings.some((f) => f.severity !== 'low'));
     const low = sum(R.sessions, (x) => x.findings.filter((f) => f.severity === 'low').length);
     const worstPeak = [...R.sessions].filter((x) => x.metrics.context.peakPct != null).sort((a, b) => b.metrics.context.peakPct - a.metrics.context.peakPct)[0];
 
-    const hero = h('section', { class: 'card hero span-7' },
-      h('p', { class: 'eyebrow', style: { margin: 0 } }, h('span', { class: 'live' }), 'Diagnosis'),
-      heroTrace(),
-      h('h2', { class: 'hero-title' }, affected.length ? [h('em', { text: `${affected.length} of ${T.sessions} sessions` }), ' show patterns worth fixing'] : T.findings ? 'Only minor findings' : 'No issues against current thresholds'),
-      insightLine(T.bands || [], T.tokens, T.costParts || {}),
+    const headline = affected.length ? [`${affected.length} of ${T.sessions} sessions show patterns `, h('em', { text: 'worth fixing' }), '.']
+      : T.findings ? ['Only ', h('em', { text: 'minor' }), ' findings.'] : ['No issues against ', h('em', { text: 'current thresholds' }), '.'];
+    const allBands = T.bands || [];
+    const bandTok = sum(allBands, (b) => b.tokens), bigBands = allBands.filter((b) => b.min >= LARGE);
+    const bigTok = sum(bigBands, (b) => b.tokens), bigReq = sum(bigBands, (b) => b.requests);
+    const sigValue = h('div', { class: 'sig-value num' });
+    countUp(sigValue, bandTok ? bigTok / bandTok : 0, (v) => fmtPct(v));
+    const signature = h('aside', { class: 'signature' },
+      h('div', { class: 'label', text: `Tokens at ≥${fmtTok(LARGE)} context` }), sigValue,
+      h('p', null, bandTok ? `${fmtTok(bigTok)} of ${fmtTok(bandTok)} tokens were processed in ${fmtInt(bigReq)} requests that each carried more than ${fmtTok(LARGE)} of context.` : 'No token usage recorded.'),
+      h('a', { class: 'hint', href: '#/sessions', text: 'See the session map →' }));
+    const cover = h('section', { class: 'cover' },
+      h('div', { class: 'cover-main' },
+        h('p', { class: 'eyebrow' }, h('span', { class: 'live' }), 'Diagnosis'),
+        revealWords(h('h1', { class: 'display' }, headline)),
+        insightLine(T.bands || [], T.tokens, T.costParts || {})),
+      signature,
+      heroTrace());
+
+    const rx = h('section', { class: 'rx span-5' },
+      h('div', { class: 'label', text: 'Look at first' }),
       h('div', { class: 'pills' }, h('span', { class: 'pill' }, sevTag('high', `${T.high} high`)), h('span', { class: 'pill' }, sevTag('medium', `${T.medium} medium`)), h('span', { class: 'pill' }, sevTag('low', `${low} low`))),
-      R.rules.length ? h('ul', { class: 'toplist' }, R.rules.slice(0, 5).map((r) => {
+      R.rules.length ? h('ul', { class: 'toplist' }, R.rules.slice(0, 6).map((r) => {
         const sev = r.high ? 'high' : r.medium ? 'medium' : 'low';
-        return h('li', null, h('a', { href: '#/findings/' + r.rule }, h('span', { class: 'sev ' + sev, title: SEV_LABEL[sev] }, sevIcon(sev)), h('span', { text: r.title }),
-          h('span', { class: 'meta', text: `${r.sessions} session${r.sessions === 1 ? '' : 's'}${r.tokensInvolved ? ' · ~' + fmtTok(r.tokensInvolved) + ' tok' : ''}` }), h('span', { class: 'chev', text: '›' })));
-      })) : null);
-    hero.addEventListener('pointermove', (e) => { const r = hero.getBoundingClientRect(); hero.style.setProperty('--mx', ((e.clientX - r.left) / r.width) * 100 + '%'); hero.style.setProperty('--my', ((e.clientY - r.top) / r.height) * 100 + '%'); });
+        return h('li', null, h('a', { href: '#/findings/' + r.rule }, h('span', { class: 'sev ' + sev, title: SEV_LABEL[sev] }, sevIcon(sev)), h('span', { class: 't', text: r.title }),
+          h('span', { class: 'meta', text: `${r.sessions} session${r.sessions === 1 ? '' : 's'}${r.tokensInvolved ? ' · ~' + fmtTok(r.tokensInvolved) : ''}` }), chev()));
+      })) : h('div', { class: 'empty', text: 'Nothing flagged.' }));
 
     const lever = [...R.rules].sort((a, b) => (b.tokensInvolved || 0) - (a.tokensInvolved || 0) || b.high - a.high)[0];
-    const composition = h('section', { class: 'card span-5', style: { display: 'flex', 'flex-direction': 'column' } }, h('div', { class: 'card-head' }, h('h2', { text: 'Where the volume and the estimate come from' })),
+    const composition = h('section', { class: 'card fig span-6' }, h('div', { class: 'card-head' }, h('h2', { text: 'Volume vs. estimate' }), h('span', { class: 'hint', text: 'By token class' })),
       tokensVsCost(T.tokens, T.costParts || {}),
       h('p', { class: 'note', text: 'Estimate at API list prices. Not your bill, and not subscription quota.' }),
       lever ? h('a', { class: 'lever', href: '#/findings/' + lever.rule },
@@ -589,18 +651,18 @@
         h('span', { class: 'hint', text: `${lever.sessions} session${lever.sessions === 1 ? '' : 's'} · ${lever.basis} · open findings →` })) : null);
 
     const kpis = [
-      kpi('Tokens', T.tokens.total, fmtTok, `${fmtInt(T.requests)} model requests`, null, 'span-2'),
-      kpi('List-price est.', T.cost, fmtUsd, T.unpricedTokens ? `+${fmtTok(T.unpricedTokens)} unpriced tokens` : 'not a bill or quota', null, 'span-2'),
-      kpi('Avg context', T.avgContext || 0, fmtTok, 'per main-thread request', null, 'span-2'),
-      kpi('Cache reuse', T.cacheHitRate == null ? '–' : T.cacheHitRate, (v) => fmtPct(v), 'prompt tokens from cache', null, 'span-2'),
-      kpi('Highest peak', worstPeak ? worstPeak.metrics.context.peakPct : '–', (v) => fmtPct(v), worstPeak ? `${worstPeak.projectName} · ${fmtTok(worstPeak.metrics.context.peak)}` : 'no token data', null, 'span-2'),
-      kpi('Tool failures', T.toolCalls ? T.failures / T.toolCalls : '–', (v) => fmtPct(v, 1), `${fmtInt(T.failures)} of ${fmtInt(T.toolCalls)} · rejections excluded`, null, 'span-2'),
+      kpi('Tokens processed', T.tokens.total, fmtTok, `${fmtInt(T.requests)} model requests`),
+      kpi('Avg context', T.avgContext || 0, fmtTok, 'per main-thread request'),
+      kpi('Cache reuse', T.cacheHitRate == null ? '–' : T.cacheHitRate, (v) => fmtPct(v), 'prompt tokens from cache'),
+      kpi('API list-price est.', T.cost, fmtUsd, T.unpricedTokens ? `+${fmtTok(T.unpricedTokens)} unpriced tokens` : 'not a bill or quota'),
+      kpi('Highest peak', worstPeak ? worstPeak.metrics.context.peakPct : '–', (v) => fmtPct(v), worstPeak ? `${worstPeak.projectName} · ${fmtTok(worstPeak.metrics.context.peak)}` : 'no token data'),
+      kpi('Tool failures', T.toolCalls ? T.failures / T.toolCalls : '–', (v) => fmtPct(v, 1), `${fmtInt(T.failures)} of ${fmtInt(T.toolCalls)} · rejections excluded`),
     ];
 
-    const bands = h('section', { class: 'card span-6' }, h('div', { class: 'card-head' }, h('h2', { text: 'Token load by context size' }), h('span', { class: 'hint', text: 'Share of all tokens, by the context each request carried' })),
+    const bands = h('section', { class: 'card fig span-7' }, h('div', { class: 'card-head' }, h('h2', { text: 'Where the tokens went, by context size' }), h('span', { class: 'hint', text: 'Share of all tokens processed' })),
       (T.bands || []).some((b) => b.requests) ? bandsChart(T.bands) : h('div', { class: 'empty', text: 'No token usage recorded.' }),
       (T.bands || []).length ? tableView(['Context per request', 'Requests', 'Tokens', 'Est. cost'], T.bands.map((b) => [b.label, fmtInt(b.requests), fmtInt(b.tokens), fmtUsd(b.cost)])) : null);
-    const daily = h('section', { class: 'card span-6' }, h('div', { class: 'card-head' }, h('h2', { text: 'Daily token volume' }), h('span', { class: 'hint', text: 'Stacked by token class · local dates' })),
+    const daily = h('section', { class: 'card fig span-6' }, h('div', { class: 'card-head' }, h('h2', { text: 'Daily token volume' }), h('span', { class: 'hint', text: 'Stacked by token class · local dates' })),
       legend(TOKEN_CLASSES), R.daily.length ? dailyChart(R.daily) : h('div', { class: 'empty', text: 'No token usage recorded.' }),
       R.daily.length ? tableView(['Day', 'Cache read', 'Cache write', 'Input', 'Output', 'Est. cost'], R.daily.map((d) => [d.day, fmtInt(d.cacheRead), fmtInt(d.cacheWrite), fmtInt(d.input), fmtInt(d.output), fmtUsd(d.cost)])) : null);
 
@@ -616,9 +678,10 @@
         h('tbody', null, R.byModel.slice(0, 7).map((m) => h('tr', null, h('td', null, h('span', { class: 'mono', text: m.key })), h('td', { class: 'n' }, barCell(m.tokens, maxTok, fmtTok(m.tokens))), h('td', { class: 'n num hide-sm', text: fmtTok(m.avgContext) }), h('td', { class: 'n num', text: m.priced ? fmtUsd(m.cost) : 'unpriced' })))))));
 
     return [
-      pageHead(R.demo ? 'Demo report · synthetic data' : 'Report', 'Session health', scopeText() + ' Analysed locally from on-disk logs.'),
-      R.demo ? h('div', { class: 'notice' }, 'These sessions are synthetic examples bundled with the tool. Run ', h('code', { text: 'npx ai-session-doctor' }), ' to analyse your own logs.') : null,
-      h('div', { class: 'bento' }, hero, composition, ...kpis, bands, daily, attention, models),
+      cover,
+      R.demo ? h('div', { class: 'notice' }, 'Synthetic example sessions bundled with the tool. Run ', h('code', { text: 'npx ai-session-doctor' }), ' to analyse your own logs.') : null,
+      vitals(kpis),
+      h('div', { class: 'bento' }, bands, rx, composition, daily, attention, models),
     ];
   }
 
@@ -628,7 +691,7 @@
     const cols = [
       { key: 'startedAt', label: 'Started', get: (x) => x.startedAt ?? 0 },
       { key: 'project', label: 'Project', get: (x) => x.projectName.toLowerCase() },
-      { key: 'activeMs', label: 'Active', n: true, get: (x) => x.activeMs ?? 0, cls: 'hide-sm' },
+      { key: 'activeMs', label: 'Active', n: true, get: (x) => x.activeMs ?? 0, cls: 'hide-sm hide-md' },
       { key: 'requests', label: 'Requests', n: true, get: (x) => x.metrics.requests, cls: 'hide-sm' },
       { key: 'tokens', label: 'Tokens', n: true, get: (x) => x.metrics.tokens.total },
       { key: 'avg', label: 'Avg context', n: true, get: (x) => x.metrics.avgContext ?? -1, cls: 'hide-sm' },
@@ -648,9 +711,9 @@
       body.replaceChildren(...(rows.length ? rows.map((x) => {
         const open = () => go('#/session/' + sessionIndex(x));
         return h('tr', { class: 'link', tabindex: '0', onclick: open, onkeydown: (e) => { if (e.key === 'Enter') open(); } },
-          h('td', null, h('div', { class: 'num', text: fmtDateTime(x.startedAt) }), h('div', { class: 'cell-sub' }, sourceChip(x.source), ' ', roleChip(x))),
+          h('td', null, h('div', { class: 'num nowrap', text: fmtDateTime(x.startedAt) }), h('div', { class: 'cell-sub' }, sourceChip(x.source), ' ', roleChip(x))),
           h('td', null, h('div', { class: 'cell-main', text: x.projectName }), h('div', { class: 'cell-sub mono trunc', text: x.models.map((m) => m.model).join(', ') || 'no token data' })),
-          h('td', { class: 'n num hide-sm', text: fmtDur(x.activeMs) }), h('td', { class: 'n num hide-sm', text: fmtInt(x.metrics.requests) }),
+          h('td', { class: 'n num hide-sm hide-md', text: fmtDur(x.activeMs) }), h('td', { class: 'n num hide-sm', text: fmtInt(x.metrics.requests) }),
           h('td', { class: 'n' }, barCell(x.metrics.tokens.total, maxTok, fmtTok(x.metrics.tokens.total))),
           h('td', { class: 'n num hide-sm', text: fmtTok(x.metrics.avgContext) }), h('td', { class: 'n' }, meter(x.metrics.context.peakPct)),
           h('td', { class: 'n num hide-sm', text: !x.metrics.requests ? '–' : x.metrics.unpricedTokens && !x.metrics.cost ? 'unpriced' : fmtUsd(x.metrics.cost) + (x.metrics.unpricedTokens ? '*' : '') }), h('td', { class: 'n' }, sevDots(x.findings)));
@@ -683,29 +746,29 @@
     if (!x) return [h('div', { class: 'empty', text: 'Session not found.' })];
     const M = x.metrics, d = x.detail;
     const vit = [
-      kpi('Tokens', M.tokens.total, fmtTok, `${fmtInt(M.requests)} requests${M.mainRequests !== M.requests ? ` · ${fmtInt(M.requests - M.mainRequests)} subagent` : ''}`, null, 'span-2'),
-      kpi('Avg context', M.avgContext || 0, fmtTok, 'per main request', null, 'span-2'),
-      kpi('Peak context', M.context.peak || 0, fmtTok, M.context.window ? `${fmtPct(M.context.peakPct)} of ${fmtTok(M.context.window)} (${M.context.windowSource})` : 'window unknown', null, 'span-2'),
-      kpi('Cache reuse', M.cacheHitRate == null ? '–' : M.cacheHitRate, (v) => fmtPct(v), 'prompt tokens from cache', null, 'span-2'),
-      kpi('Tool calls', M.tools.calls, fmtInt, `${fmtInt(M.tools.failures)} failed · ${fmtInt(M.tools.rejected)} rejected`, null, 'span-2'),
-      kpi('Est. cost', M.requests ? M.cost : '–', fmtUsd, M.unpricedTokens ? `+${fmtTok(M.unpricedTokens)} unpriced tokens` : 'API list price', null, 'span-2'),
+      kpi('Tokens', M.tokens.total, fmtTok, `${fmtInt(M.requests)} requests${M.mainRequests !== M.requests ? ` · ${fmtInt(M.requests - M.mainRequests)} subagent` : ''}`),
+      kpi('Avg context', M.avgContext || 0, fmtTok, 'per main request'),
+      kpi('Peak context', M.context.peak || 0, fmtTok, M.context.window ? `${fmtPct(M.context.peakPct)} of ${fmtTok(M.context.window)} (${M.context.windowSource})` : 'window unknown'),
+      kpi('Cache reuse', M.cacheHitRate == null ? '–' : M.cacheHitRate, (v) => fmtPct(v), 'prompt tokens from cache'),
+      kpi('Tool calls', M.tools.calls, fmtInt, `${fmtInt(M.tools.failures)} failed · ${fmtInt(M.tools.rejected)} rejected`),
+      kpi('Est. cost', M.requests ? M.cost : '–', fmtUsd, M.unpricedTokens ? `+${fmtTok(M.unpricedTokens)} unpriced tokens` : 'API list price'),
     ];
     const charts = d ? [
-      h('section', { class: 'card span-12' },
+      h('section', { class: 'card fig span-12' },
         h('div', { class: 'card-head' }, h('h2', { text: 'Context trace' }), h('span', { class: 'hint', text: 'Prompt size of every main-thread request: what each request re-sends' })),
         legend([{ label: 'Context', color: 'var(--trace)', shape: 'line' }, { label: `Large-context zone ≥${fmtTok(LARGE)}`, shape: 'zone' }, ...(M.context.window && M.context.peakPct >= 0.55 ? [{ label: 'Context window', shape: 'dash' }] : []), { label: 'Your prompts', color: 'var(--text-2)' }, ...(d.requests.some((r) => r[9]) ? [{ label: 'Bookkeeping / waiting turn', shape: 'ring' }] : [])]),
         d.requests.length ? contextChart(x) : h('div', { class: 'empty', text: 'This log records no token usage, so context size is unavailable.' }),
         M.context.window && M.context.peakPct < 0.55 ? h('p', { class: 'note', text: `The context window (${fmtTok(M.context.window)}, ${M.context.windowSource}) is far above the peak and is not drawn.` }) : null,
         d.requests.length ? tableView(['Time', 'Context', 'Cache read', 'Cache write', 'Input', 'Output'], d.requests.filter((r) => !r[7]).map((r) => [fmtTime(d.t0 + r[0]), fmtInt(r[1]), fmtInt(r[3]), fmtInt(r[4]), fmtInt(r[2]), fmtInt(r[5])])) : null),
-      h('section', { class: 'card span-12' },
+      h('section', { class: 'card fig span-12' },
         h('div', { class: 'card-head' }, h('h2', { text: 'Tool timeline' }), h('span', { class: 'hint', text: 'Same time axis · dot size = result size' })),
         legend([...d.kinds.filter((k, i) => d.tools.some((t) => t[1] === i)).map((k) => ({ label: KIND_STYLE[k].label, color: KIND_STYLE[k].color })), { label: 'Failed', shape: 'x' }, { label: 'Rejected', shape: 'ring' }]),
         d.tools.length ? timelineChart(x) : h('div', { class: 'empty', text: 'No tool calls.' }),
         d.truncated ? h('p', { class: 'note', text: 'Long session: the timeline shows a sample of requests and the first 4,000 tool calls.' }) : null),
     ] : [h('div', { class: 'notice span-12', text: 'Timelines are included for the most recent sessions only (see --max-detail). Metrics and findings below are complete.' })];
 
-    const mixCard = h('section', { class: 'card span-5' }, h('div', { class: 'card-head' }, h('h2', { text: 'Tokens vs. estimate' })), tokensVsCost(M.tokens, M.costParts || {}, true));
-    const bandCard = h('section', { class: 'card span-7' }, h('div', { class: 'card-head' }, h('h2', { text: 'Token load by context size' }), h('span', { class: 'hint', text: 'This session' })), (M.bands || []).some((b) => b.requests) ? bandsChart(M.bands) : h('div', { class: 'empty', text: 'No token data.' }));
+    const mixCard = h('section', { class: 'card fig span-5' }, h('div', { class: 'card-head' }, h('h2', { text: 'Tokens vs. estimate' })), tokensVsCost(M.tokens, M.costParts || {}, true));
+    const bandCard = h('section', { class: 'card fig span-7' }, h('div', { class: 'card-head' }, h('h2', { text: 'Token load by context size' }), h('span', { class: 'hint', text: 'This session' })), (M.bands || []).some((b) => b.requests) ? bandsChart(M.bands) : h('div', { class: 'empty', text: 'No token data.' }));
     const maxCalls = Math.max(1, ...M.tools.byName.map((t) => t.calls));
     const toolsCard = h('section', { class: 'card span-7' }, h('div', { class: 'card-head' }, h('h2', { text: 'Tools used' }), h('span', { class: 'hint', text: 'Result size estimated (characters ÷ 4)' })),
       M.tools.byName.length ? h('div', { class: 'table-wrap' }, h('table', null, h('thead', null, h('tr', null, h('th', { text: 'Tool' }), h('th', { class: 'n', text: 'Calls' }), h('th', { class: 'n', text: 'Failed' }), h('th', { class: 'n', text: 'Result tokens' }))),
@@ -722,14 +785,15 @@
       x.warnings.length ? h('div', { class: 'notice', style: { 'margin-top': '14px', 'margin-bottom': 0 } }, x.warnings.join(' · ')) : null);
 
     return [
-      h('a', { class: 'back', href: '#/sessions', text: '← All sessions' }),
-      h('div', { class: 'page-head' }, h('div', null, h('p', { class: 'eyebrow' }, h('span', { class: 'live' }), 'Session'),
+      h('a', { class: 'back', href: '#/sessions' }, icon('back'), 'All sessions'),
+      h('div', { class: 'page-head' }, h('div', null, h('p', { class: 'eyebrow' }, h('span', { class: 'live' }), `Case file · ${(SOURCE[x.source] || {}).label || x.source}`),
         h('div', { class: 'session-title' }, h('h1', { text: x.projectName }), sourceChip(x.source), roleChip(x), x.branch ? h('span', { class: 'chip mono', text: x.branch }) : null),
         h('div', { class: 'kv' }, h('span', null, 'Started ', h('b', { text: fmtDateTime(x.startedAt) })), h('span', null, 'Active ', h('b', { text: fmtDur(x.activeMs) })), h('span', null, 'Prompts ', h('b', { text: fmtInt(M.userTurns) })), h('span', null, 'Findings ', h('b', { text: String(x.findings.length) })))),
-        h('a', { class: 'btn', href: '#/compare/' + idx, text: 'Compare with…' })),
-      h('div', { class: 'bento' }, ...vit, ...charts),
-      h('div', { class: 'gap-top' }, h('div', { class: 'card-head', style: { margin: '10px 0 12px' } }, h('h2', { text: `Findings (${x.findings.length})` }), h('span', { class: 'hint', text: 'Ordered by severity · evidence below each card' })),
-        x.findings.length ? h('div', { class: 'stack' }, x.findings.map((f) => findingCard(f))) : h('div', { class: 'card empty', text: 'No findings for this session.' })),
+        h('a', { class: 'btn', href: '#/compare/' + idx }, icon('vs'), 'Compare with…')),
+      vitals(vit),
+      h('div', { class: 'bento' }, ...charts),
+      h('div', { class: 'section-head' }, h('h2', { text: x.findings.length ? `Findings (${x.findings.length})` : 'Findings' }), h('span', { class: 'hint', text: 'Ordered by severity · evidence below each note' })),
+      x.findings.length ? h('div', { class: 'stack' }, x.findings.map((f) => findingCard(f))) : h('div', { class: 'card empty', text: 'No findings for this session.' }),
       h('div', { class: 'bento gap-top' }, mixCard, bandCard, toolsCard, infoCard),
     ];
   }
@@ -797,7 +861,7 @@
       wrap.replaceChildren(
         h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Pick up to three sessions' }), h('span', { class: 'hint', text: `${picked.length} selected` })), pick),
         picked.length ? h('div', { class: 'bento gap-top' },
-          h('section', { class: 'card span-7' }, h('div', { class: 'card-head' }, h('h2', { text: 'Context per request' }), h('span', { class: 'hint', text: 'Aligned by request number' })), legend(picked.map((x, k) => ({ label: `${x.projectName} · ${fmtShort(x.startedAt)}`, color: CMP_COLORS[k], shape: 'line' }))), overlayChart(picked, CMP_COLORS)),
+          h('section', { class: 'card fig span-7' }, h('div', { class: 'card-head' }, h('h2', { text: 'Context per request' }), h('span', { class: 'hint', text: 'Aligned by request number' })), legend(picked.map((x, k) => ({ label: `${x.projectName} · ${fmtShort(x.startedAt)}`, color: CMP_COLORS[k], shape: 'line' }))), overlayChart(picked, CMP_COLORS)),
           h('section', { class: 'card span-5' }, h('div', { class: 'card-head' }, h('h2', { text: 'Side by side' }), h('span', { class: 'hint', text: 'Lowest volume highlighted' })), vs),
           h('p', { class: 'note span-12', text: 'Lower totals are not proof of better efficiency: compare sessions that did similar work. Claude and OpenAI tokenizers differ.' })) : h('div', { class: 'card empty gap-top', text: 'Select sessions above.' }));
       enter(wrap.children);
@@ -847,9 +911,9 @@
     ];
     const src = R.sources;
     const list = (v) => (Array.isArray(v) ? v : []);
-    const download = h('button', { class: 'btn primary', type: 'button', text: 'Download report JSON' });
+    const download = h('button', { class: 'btn primary', type: 'button' }, icon('download'), 'Download report JSON');
     download.addEventListener('click', () => { const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(R, null, 2)], { type: 'application/json' })), download: `session-doctor-${R.privacy}.json` }); document.body.append(a); a.click(); a.remove(); });
-    const print = h('button', { class: 'btn', type: 'button', text: 'Print / save as PDF', onclick: () => window.print() });
+    const print = h('button', { class: 'btn', type: 'button', onclick: () => window.print() }, icon('print'), 'Print / save as PDF');
     return [
       pageHead('Method', 'How this report is made', 'Deterministic analysis of local log files. No AI model is called and nothing leaves your machine.', h('div', { class: 'filters', style: { margin: 0 } }, download, print)),
       h('div', { class: 'bento' },
@@ -891,7 +955,7 @@
   const PAGES = [['overview', 'Overview'], ['sessions', 'Sessions'], ['findings', 'Findings'], ['compare', 'Compare'], ['method', 'Method']];
   function buildNav() {
     const counts = { sessions: { v: R.sessions.length }, findings: { v: R.totals.findings, alert: R.totals.high > 0 } };
-    const items = (withCounts) => PAGES.map(([k, l]) => h('a', { href: '#/' + k, 'data-route': k }, icon(k), h('span', { text: l }), withCounts && counts[k] ? h('span', { class: 'count' + (counts[k].alert ? ' alert' : ''), text: String(counts[k].v) }) : null));
+    const items = (withCounts) => PAGES.map(([k, l], i) => h('a', { href: '#/' + k, 'data-route': k }, h('span', { class: 'ix', text: String(i + 1).padStart(2, '0') }), icon(k), h('span', { text: l }), withCounts && counts[k] ? h('span', { class: 'count' + (counts[k].alert ? ' alert' : ''), text: String(counts[k].v) }) : h('span')));
     document.querySelector('.nav').replaceChildren(...items(true));
     document.querySelector('.bottomnav').replaceChildren(...items(false));
     const sc = document.getElementById('scope');
@@ -899,22 +963,33 @@
       ...Object.entries(R.scope.bySource).map(([k, v]) => h('div', { class: 'row' }, h('span', { text: (SOURCE[k] || {}).label || k }), h('b', { text: String(v) }))),
       R.scope.firstTs ? h('div', { style: { 'margin-top': '4px' }, text: `${fmtShort(R.scope.firstTs)} – ${fmtDate(R.scope.lastTs)}` }) : null);
   }
+  let rendered = false;
   function render() {
-    observers.forEach((o) => o.disconnect());
-    observers = [];
-    hideTip();
-    const parts = location.hash.replace(/^#\/?/, '').split('/');
-    const name = parts[0] || 'overview';
-    const fns = { overview: pageOverview, sessions: pageSessions, session: pageSession, findings: pageFindings, compare: pageCompare, method: pageMethod };
-    const fn = fns[name] || pageOverview;
-    const nodes = [].concat(fn(parts[1])).filter(Boolean);
-    main.replaceChildren(...nodes);
-    const active = name === 'session' ? 'sessions' : fns[name] ? name : 'overview';
-    document.querySelectorAll('[data-route]').forEach((a) => (a.dataset.route === active ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
-    if (!(name === 'findings' && parts[1])) window.scrollTo(0, 0);
-    const sess = name === 'session' && R.sessions[Number(parts[1])];
-    document.title = (sess ? sess.projectName + ' · ' : '') + 'Session Doctor';
-    enter([...main.querySelectorAll(':scope > *, .bento > *')]);
+    const swap = () => {
+      observers.forEach((o) => o.disconnect());
+      observers = [];
+      hideTip();
+      const parts = location.hash.replace(/^#\/?/, '').split('/');
+      const name = parts[0] || 'overview';
+      const fns = { overview: pageOverview, sessions: pageSessions, session: pageSession, findings: pageFindings, compare: pageCompare, method: pageMethod };
+      const fn = fns[name] || pageOverview;
+      const nodes = [masthead(), ...[].concat(fn(parts[1])).filter(Boolean)];
+      main.replaceChildren(...nodes);
+      const active = name === 'session' ? 'sessions' : fns[name] ? name : 'overview';
+      document.querySelectorAll('[data-route]').forEach((a) => (a.dataset.route === active ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+      if (!(name === 'findings' && parts[1])) window.scrollTo(0, 0);
+      const sess = name === 'session' && R.sessions[Number(parts[1])];
+      document.title = (sess ? sess.projectName + ' · ' : '') + 'Session Doctor';
+      enter([...main.querySelectorAll(':scope > *:not(.masthead), .bento > *, .vitals > *')]);
+    };
+    // Page changes cross-fade through the View Transitions API where available.
+    if (rendered && !reduced && document.startViewTransition) {
+      const root = document.documentElement;
+      root.classList.add('vt-page');
+      const vt = document.startViewTransition(swap);
+      vt.finished.finally(() => root.classList.remove('vt-page'));
+    } else swap();
+    rendered = true;
   }
   function initTheme() {
     const root = document.documentElement;
@@ -923,7 +998,12 @@
     try { stored = localStorage.getItem('sd-theme'); } catch { /* storage can be blocked on file:// */ }
     const forced = new URLSearchParams(location.search).get('theme');
     if (forced === 'dark' || forced === 'light') stored = forced;
-    const apply = (t) => { root.dataset.theme = t; root.classList.toggle('prefers-dark', mq.matches); };
+    const buttons = [document.getElementById('theme-toggle'), document.getElementById('theme-toggle-m')];
+    const apply = (t) => {
+      root.dataset.theme = t; root.classList.toggle('prefers-dark', mq.matches);
+      const dark = t === 'dark' || (t === 'auto' && mq.matches);
+      buttons.forEach((b) => { b.replaceChildren(icon(dark ? 'sun' : 'moon')); b.title = dark ? 'Switch to paper (light) theme' : 'Switch to ink (dark) theme'; });
+    };
     apply(stored || 'auto');
     mq.addEventListener('change', () => apply(root.dataset.theme));
     const toggle = (e) => {

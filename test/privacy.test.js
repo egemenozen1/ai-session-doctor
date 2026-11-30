@@ -80,10 +80,24 @@ test('HTML is inert: CSP, no remote resources, log text cannot inject markup', a
   assert.match(html, /Content-Security-Policy" content="default-src 'none'/);
   assert.ok(!/<script[^>]+src=/i.test(html), 'no external scripts');
   assert.ok(!/<link[^>]+rel="stylesheet"/i.test(html), 'no external styles');
-  assert.ok(!/https?:\/\/(?!www\.w3\.org\/2000\/svg)/.test(html.replace(/<script id="report-data"[\s\S]*?<\/script>/, '')), 'no URLs outside the data block');
+  // License texts of bundled code/fonts sit in one trailing HTML comment; they may name URLs but load nothing.
+  const notices = html.match(/<!--\n([\s\S]*?)\n-->\n<\/body>/);
+  assert.ok(notices && /Motion/.test(notices[1]) && /Open Font License/.test(notices[1]), 'third-party notices are included');
+  const code = html.replace(/<script id="report-data"[\s\S]*?<\/script>/, '').replace(notices[0], '</body>');
+  assert.ok(!/https?:\/\/(?!www\.w3\.org\/2000\/svg)/.test(code), 'no URLs outside the data block and the license notices');
+  for (const api of ['fetch(', 'XMLHttpRequest', 'WebSocket', 'sendBeacon', 'EventSource', 'import(', 'new Worker', 'serviceWorker']) assert.ok(!code.includes(api), `bundle uses no network API: ${api}`);
+  assert.match(html, /font-src data:;/, 'fonts only from embedded data URIs');
+  assert.ok(!/url\((?!data:|#)/.test(html.match(/<style>([\s\S]*?)<\/style>/)[1]), 'CSS loads nothing external');
   assert.ok(!html.includes('<img src=x'), 'markup from logs is escaped');
   assert.ok(!html.includes('<svg onload'), 'markup from logs is escaped');
   assert.equal(html.match(/<\/script>/g).length, 2, 'only the two real script blocks close');
+});
+
+test('bundled UI assets are present (rebuild with npm run build:ui; CI checks they are current)', async () => {
+  const { readFileSync, statSync } = await import('node:fs');
+  const ui = new URL('../src/ui/', import.meta.url);
+  for (const f of ['dist/app.js', 'dist/fonts.css', 'dist/NOTICES.txt']) assert.ok(statSync(new URL(f, ui)).size > 1000, f);
+  assert.ok(!/\.innerHTML\s*=/.test(readFileSync(new URL('dist/app.js', ui), 'utf8')), 'no innerHTML assignments in the bundle');
 });
 
 test('parsers do not keep content even before redaction', async () => {

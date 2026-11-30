@@ -1,5 +1,6 @@
 // Renders the self-contained HTML dashboard: one file, no network requests,
 // strict Content-Security-Policy, data embedded as inert JSON.
+// The script and fonts come pre-built from src/ui/dist (npm run build:ui).
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -17,14 +18,18 @@ export function safeJson(value) {
 }
 
 export function renderHtml(report) {
-  const template = readFileSync(join(UI, 'template.html'), 'utf8');
-  const css = readFileSync(join(UI, 'app.css'), 'utf8');
-  const js = readFileSync(join(UI, 'app.js'), 'utf8');
+  const read = (...p) => readFileSync(join(UI, ...p), 'utf8');
+  const template = read('template.html');
+  const css = read('dist', 'fonts.css') + read('app.css');
+  const js = read('dist', 'app.js');
+  // License texts of the bundled code and fonts travel with every report, inside an HTML comment.
+  const notices = read('dist', 'NOTICES.txt').replace(/--+>/g, '- ->').replace(/<!--/g, '< !--');
   const parts = {
-    '/*__CSS__*/': css,
+    '/*__CSS__*/': css.replace(/<\/style/gi, '<\\/style'),
     '/*__JS__*/': js.replace(/<\/script/gi, '<\\/script'),
     '__DATA__': safeJson(report),
     '__TITLE__': report.demo ? 'Session Doctor — demo report' : 'Session Doctor report',
+    '__NOTICES__': notices,
   };
-  return template.replace(/\/\*__CSS__\*\/|\/\*__JS__\*\/|__DATA__|__TITLE__/g, (m) => parts[m]);
+  return template.replace(/\/\*__CSS__\*\/|\/\*__JS__\*\/|__DATA__|__TITLE__|__NOTICES__/g, (m) => parts[m]);
 }
