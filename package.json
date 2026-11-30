@@ -1,0 +1,36 @@
+{
+  "name": "ai-session-doctor",
+  "version": "0.1.0",
+  "description": "Local-first diagnostics for Claude Code and Codex sessions: context growth, cache behaviour, redundant reads, retry loops and large tool outputs, with evidence and actionable recommendations.",
+  "type": "module",
+  "bin": {
+    "ai-session-doctor": "bin/cli.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "examples/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "demo": "node bin/cli.js --demo --out session-doctor-demo.html",
+    "fixtures": "node scripts/generate-examples.js",
+    "screenshots": "node scripts/screenshots.js"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "keywords": [
+    "claude-code",
+    "codex",
+    "ai",
+    "tokens",
+    "context-window",
+    "prompt-caching",
+    "developer-tools",
+    "diagnostics"
+  ],
+  "license": "MIT"
+}

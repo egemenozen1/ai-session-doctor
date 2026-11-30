@@ -1,0 +1,9 @@
+node_modules/
+session-doctor-*.html
+session-doctor-*.json
+scratch-*.json
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*

@@ -1,0 +1,6 @@
+{"id":"c9d8e7f6-0000-4000-8000-000000000019","timestamp":"2026-11-16T09:00:00.000Z","instructions":null}
+{"record_type":"state"}
+{"type":"message","role":"user","content":[{"type":"input_text","text":"PRIVATE-PROMPT-MARKER legacy prompt"}]}
+{"type":"function_call","name":"shell","arguments":"{\"command\":[\"bash\",\"-lc\",\"ls -la\"]}","call_id":"call_legacy1"}
+{"type":"function_call_output","call_id":"call_legacy1","output":"{\"output\":\"TOOL-OUTPUT-MARKER\",\"metadata\":{\"exit_code\":0,\"duration_seconds\":0.1}}"}
+{"type":"message","role":"assistant","content":[{"type":"output_text","text":"done"}]}
