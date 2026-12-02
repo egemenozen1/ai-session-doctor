@@ -1,6 +1,6 @@
 # HANDOVER
 
-_Last updated: 2026-11-30 (v0.1.0 release)_
+_Last updated: 2026-12-02 (next steps corrected after the v0.1.0 release; no code change)_
 
 ## State
 0.1.0 released: GitHub https://github.com/egemenozen1/ai-session-doctor, npm https://www.npmjs.com/package/ai-session-doctor.
@@ -26,6 +26,5 @@ _Last updated: 2026-11-30 (v0.1.0 release)_
 - Animations are verified in code and headless rendering only (the browser pane was hidden); smoothness on a real screen needs a look.
 
 ## Next steps (proposed)
-1. Git identity: repo-local GitHub noreply set; both earlier commits rewritten to it (sprint 3).
-2. Create the GitHub repo, push, let CI run; then `npm publish` (name `ai-session-doctor` was free on 2026-11-30).
-3. Price table (`src/pricing.js`, as of 2026-11-03) needs periodic review.
+Done with the release: repo-local GitHub noreply identity, public repository, CI, npm publication. No next version is planned.
+1. Price table (`src/pricing.js`, as of 2026-11-03) needs periodic review.
