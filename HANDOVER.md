@@ -1,6 +1,8 @@
 # HANDOVER
 
-_Last updated: 2026-12-02 (next steps corrected after the v0.1.0 release; no code change)_
+_Last updated: 2026-12-07 (privacy scrubber hardening, local only; tool frozen)_
+
+**Status: Maintenance / frozen.** Reason: the tool set is complete for this batch; no new features, only security and correctness fixes. 2026-12-07: the scrubber now also redacts `mysql -pSECRET` (also quoted), `sshpass -p`, `redis-cli -a` and short `Authorization: Bearer` values (not yet released to npm; tests 54/54).
 
 ## State
 0.1.0 released: GitHub https://github.com/egemenozen1/ai-session-doctor, npm https://www.npmjs.com/package/ai-session-doctor.
@@ -9,7 +11,7 @@ _Last updated: 2026-12-02 (next steps corrected after the v0.1.0 release; no cod
 - 17 detectors in `src/analyze.js` (THRESHOLDS at top). New in sprint 2: `long-context-load` (measured, with a what-if compaction replay labelled as simulation) and `bookkeeping-turns` (heuristic). Context bands per session and in totals.
 - Dashboard identity "Chart" (sprint 3, chosen from three concepts: A Chart / B Aura glass / C Instrument olive+lime; prototypes kept locally in gitignored `design-concepts/`): diagnostic-report layout, Instrument Serif + Geist + Geist Mono, paper (light) and ink (dark) themes, one signal red, numbered figures, ECG-paper context trace, Rx list, case-note findings, frosted mobile bar/bottom nav. Motion (word reveal, count-up, scroll-triggered draw-ins), View Transitions between pages, reduced-motion and `?motion=off` / `?theme=` switches.
 - Build: `npm run build:ui` (esbuild) bundles `src/ui/app.js` with Motion + Lucide into the committed `src/ui/dist/` (app.js ~134 KB, fonts.css ~167 KB base64 woff2, NOTICES.txt). Report ~450 KB. CSP adds `font-src data:`. React Bits not used (MIT + Commons Clause), GSAP not used (non-OSI license, Motion covers the need). CI job `ui-bundle` fails if dist is stale.
-- Tests: `npm test`: 53 passing (Node 24.22, Windows 11), incl. `test/realworld.test.js` with synthetic reproductions of the real-log defects.
+- Tests: `npm test`: 54 passing (Node 24.22, Windows 11), incl. `test/realworld.test.js` with synthetic reproductions of the real-log defects.
 - Screenshots in `docs/screenshots/` (headless Edge via `npm run screenshots`; uses `?motion=off`). Mobile is not screenshotted (headless minimum width ~500px); verified in the browser pane at 375px.
 
 ## Real-log check (sprint 2, read-only, aggregates only)

@@ -52,6 +52,22 @@ test('share pseudonyms are not stable across reports (random salt)', async () =>
   assert.equal(r.path('/x/a.ts'), r.path('/X/A.ts'), 'consistent within one report');
 });
 
+test('scrubSecrets removes short positional and header secrets', () => {
+  const cases = [
+    ['mysql -u root -pS3cr3t mydb', 'S3cr3t'],
+    ["mysqldump -h db -p'hunter 2' mydb", 'hunter'],
+    ['mariadb -u app -p"pa ss" -e "select 1"', 'pa ss'],
+    ['mysqladmin -uroot -pXYZ status', 'XYZ'],
+    ['sshpass -p hunter2 ssh me@host', 'hunter2'],
+    ['PGPASSWORD=x1y2 psql -h db', 'x1y2'],
+    ['curl --password=abc123 https://example.test', 'abc123'],
+    ['curl -H "Authorization: Bearer abc" https://example.test', 'abc'],
+    ['redis-cli -h cache -a hunter3 ping', 'hunter3'],
+  ];
+  for (const [input, secret] of cases) assert.ok(!scrubSecrets(input).includes(secret), `${input} -> ${scrubSecrets(input)}`);
+  for (const ok of ['mysql -u root mydb', 'mysql --protocol=tcp -h db', 'mkdir -p /tmp/x', 'ls -p src', 'sshpass -e ssh me@host']) assert.equal(scrubSecrets(ok), ok);
+});
+
 test('scrubSecrets removes common credential shapes', () => {
   const cases = [
     ['curl -H "Authorization: Bearer abcdefghijklmnop1234"', 'abcdefghijklmnop1234'],
