@@ -1,8 +1,8 @@
 # HANDOVER
 
-_Last updated: 2026-12-07 (privacy scrubber hardening, local only; tool frozen)_
+_Last updated: 2026-12-07 (v0.1.1 prepared: privacy scrubber hardening; tool frozen)_
 
-**Status: Maintenance / frozen.** Reason: the tool set is complete for this batch; no new features, only security and correctness fixes. 2026-12-07: the scrubber now also redacts `mysql -pSECRET` (also quoted), `sshpass -p`, `redis-cli -a` and short `Authorization: Bearer` values (not yet released to npm; tests 54/54).
+**Status: Maintenance / frozen.** Reason: the tool set is complete for this batch; no new features, only security and correctness fixes. 2026-12-07: the scrubber now also redacts `mysql -pSECRET` (also quoted), `sshpass -p`, `redis-cli -a` and short `Authorization: Bearer` values. Version 0.1.1 (CHANGELOG), tag `v0.1.1` pushed to GitHub; tests 54/54. npm still serves 0.1.0 until the owner runs `npm publish` (needs the owner's npm login); create the GitHub release v0.1.1 after that.
 
 ## State
 0.1.0 released: GitHub https://github.com/egemenozen1/ai-session-doctor, npm https://www.npmjs.com/package/ai-session-doctor.

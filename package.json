@@ -1,6 +1,6 @@
 {
   "name": "ai-session-doctor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local-first diagnostics for Claude Code and Codex sessions: context growth, cache behaviour, redundant reads, retry loops and large tool outputs, with evidence and actionable recommendations.",
   "keywords": [
     "claude-code",

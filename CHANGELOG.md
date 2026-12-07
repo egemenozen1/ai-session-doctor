@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 (2026-12-07)
+
+Maintenance release; the tool is frozen (security and correctness fixes only).
+
+- Secret scrubbing also redacts short positional secrets that carry no key name: `mysql -pSECRET` (also quoted, and the other MySQL/MariaDB clients), `sshpass -p SECRET`, `redis-cli -a SECRET`, and short `Authorization` header values such as `Authorization: Bearer abc`.
+
 ## 0.1.0 (2026-11-30)
 
 First release.
