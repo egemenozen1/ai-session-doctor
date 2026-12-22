@@ -1,6 +1,8 @@
 # HANDOVER
 
-_Last updated: 2026-12-07 (v0.1.1 prepared: privacy scrubber hardening; tool frozen)_
+_Last updated: 2026-12-23 (v0.1.2 prepared on `fix/first-run`, not pushed, not published)_
+
+**2026-12-23, v0.1.2:** Claude Opus 5.6 and Sonnet 5.6 were priced as Opus 5 and Sonnet 5; both are in the table now, and an unknown newer minor version stays unpriced. Claude prices checked against the official page, OpenAI prices not rechecked. npm still serves 0.1.0, so publishing 0.1.2 also ships the 0.1.1 scrubber fixes. Known risk: the Claude Code docs call the transcript format internal and subject to change in any release.
 
 **Status: Maintenance / frozen.** Reason: the tool set is complete for this batch; no new features, only security and correctness fixes. 2026-12-07: the scrubber now also redacts `mysql -pSECRET` (also quoted), `sshpass -p`, `redis-cli -a` and short `Authorization: Bearer` values. Version 0.1.1 (CHANGELOG), tag `v0.1.1` pushed to GitHub; tests 54/54. npm still serves 0.1.0 until the owner runs `npm publish` (needs the owner's npm login); create the GitHub release v0.1.1 after that.
 
@@ -29,4 +31,4 @@ _Last updated: 2026-12-07 (v0.1.1 prepared: privacy scrubber hardening; tool fro
 
 ## Next steps (proposed)
 Done with the release: repo-local GitHub noreply identity, public repository, CI, npm publication. No next version is planned.
-1. Price table (`src/pricing.js`, as of 2026-11-03) needs periodic review.
+1. Price table (`src/pricing.js`, dates at the top of the file) needs periodic review.

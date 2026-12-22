@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 (2026-12-23)
+
+- Fixed wrong cost estimates for Claude Opus 5.6 and Sonnet 5.6: they were priced as Opus 5 and Sonnet 5 (cache reads 2 to 2.5 times too high). Both are in the price table now.
+- A Claude model with an unknown newer minor version is reported as unpriced instead of silently using the price of an older model.
+
 ## 0.1.1 (2026-12-07)
 
 Maintenance release; the tool is frozen (security and correctness fixes only).

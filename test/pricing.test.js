@@ -23,6 +23,17 @@ test('longest prefix wins and unknown models have no price', () => {
   assert.equal(p.cost('totally-new-model', { input: 1000, output: 10 }), null);
 });
 
+test('a newer minor version never borrows the price of an older model', () => {
+  const p = new PriceBook();
+  // Opus 5.6: $4 in, $20 out, cache read $0.20. Sonnet 5.6: $2 / $10 / $0.10.
+  near(p.cost('claude-opus-5-6', { input: 1e6, cacheRead: 1e6, output: 1e6 }), 4 + 0.2 + 20);
+  near(p.cost('claude-sonnet-5-6', { input: 1e6, cacheRead: 1e6, output: 1e6 }), 2 + 0.1 + 10);
+  assert.equal(p.lookup('claude-opus-5-9'), null, 'unknown minor version must stay unpriced');
+  assert.equal(p.lookup('claude-sonnet-5-12-20270101'), null);
+  assert.equal(p.lookup('claude-sonnet-4-0').match, 'claude-sonnet-4', 'the -0 alias is the same model');
+  assert.equal(PriceBook.fromJSON({ 'claude-opus-5': { input: 1, output: 2 } }).lookup('claude-opus-5-9').input, 1, 'a custom prefix is the user\'s choice');
+});
+
 test('Claude cost uses separate 5m / 1h cache-write and cache-read rates', () => {
   const p = new PriceBook();
   // Sonnet 4.5: $3 in, $15 out, read $0.30, write 5m $3.75, write 1h $6 per MTok

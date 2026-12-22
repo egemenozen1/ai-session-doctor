@@ -3,7 +3,8 @@
 // (Claude Pro/Max, ChatGPT Plus/Pro) are not charged per token.
 // Users can override or extend this table with --pricing <file.json>.
 
-export const PRICING_AS_OF = '2026-11-03';
+// Claude prices checked on this date against the official pricing page; OpenAI prices on 2026-11-03.
+export const PRICING_AS_OF = '2026-12-23 (OpenAI: 2026-11-03)';
 
 // cacheRead / cacheWrite5m / cacheWrite1h are explicit where the vendor
 // publishes them; otherwise they default to 0.1x / 1.25x / 2x of input
@@ -18,6 +19,7 @@ const RAW = [
   { match: 'claude-mythos-5-1', input: 10, output: 50, cacheRead: 0.25, window: 1_000_000 },
   { match: 'claude-fable-5', input: 10, output: 50, cacheRead: 1, window: 1_000_000 },
   { match: 'claude-mythos-5', input: 10, output: 50, cacheRead: 1, window: 1_000_000 },
+  { match: 'claude-opus-5-6', input: 4, output: 20, cacheRead: 0.2, window: 1_000_000, fast: 2 },
   { match: 'claude-opus-5-5', input: 4, output: 20, cacheRead: 0.2, window: 1_000_000, fast: 2 },
   { match: 'claude-opus-5', input: 5, output: 25, window: 1_000_000, fast: 2 },
   { match: 'claude-opus-4-8', input: 5, output: 25, window: 1_000_000, fast: 2 },
@@ -26,6 +28,7 @@ const RAW = [
   { match: 'claude-opus-4-5', input: 5, output: 25, window: 200_000 },
   { match: 'claude-opus-4-1', input: 15, output: 75, window: 200_000 },
   { match: 'claude-opus-4', input: 15, output: 75, window: 200_000 },
+  { match: 'claude-sonnet-5-6', input: 2, output: 10, cacheRead: 0.1, window: 1_000_000 },
   { match: 'claude-sonnet-5-5', input: 2, output: 10, cacheRead: 0.1, window: 1_000_000 },
   { match: 'claude-sonnet-5', input: 2, output: 10, window: 1_000_000 },
   { match: 'claude-sonnet-4-6', input: 3, output: 15, window: 1_000_000 },
@@ -67,6 +70,8 @@ export function normalizeModel(model) {
   return m;
 }
 
+const NEWER_MINOR = /^-[1-9]\d?(-|$)/;
+
 export class PriceBook {
   constructor(overrides = []) {
     // Overrides first so they win the prefix match.
@@ -91,6 +96,8 @@ export class PriceBook {
     if (this.cache.has(key)) return this.cache.get(key);
     let found = null;
     for (const e of this.entries) {
+      // A later minor version (claude-opus-5-9) is a different model: leave it unpriced, do not guess.
+      if (!e.custom && NEWER_MINOR.test(key.slice(e.match.length)) && key.startsWith(`${e.match}-`)) continue;
       if (e.exact ? key === e.match : key === e.match || key.startsWith(e.match + '-') || key.startsWith(e.match + '.')) {
         found = e;
         break;
