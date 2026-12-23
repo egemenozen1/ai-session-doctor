@@ -1,6 +1,6 @@
 # HANDOVER
 
-_Last updated: 2026-12-23 (v0.1.2 prepared on `fix/first-run`, not pushed, not published)_
+_Last updated: 2026-12-23 (v0.1.2 on GitHub; npm publish pending, check with `npm view ai-session-doctor version`)_
 
 **2026-12-23, v0.1.2:** Claude Opus 5.6 and Sonnet 5.6 were priced as Opus 5 and Sonnet 5; both are in the table now, and an unknown newer minor version stays unpriced. Claude prices checked against the official page, OpenAI prices not rechecked. npm still serves 0.1.0, so publishing 0.1.2 also ships the 0.1.1 scrubber fixes. Known risk: the Claude Code docs call the transcript format internal and subject to change in any release.
 
